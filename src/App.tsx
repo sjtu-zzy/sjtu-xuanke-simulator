@@ -1,32 +1,38 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  BrowserTabId,
   Course,
   Enrollment,
   GameMode,
   GameStats,
-  PersistentData,
+  JwcOverride,
+  LagLevel,
   RoundPhase,
-  SandboxSettings,
   Section,
+  StudentProfile,
 } from './types';
 import { ALL_SECTIONS, COURSES, findSection } from './data/courses';
-import { JAccountLogin } from './components/JAccountLogin';
+import { StartScreen } from './components/StartScreen';
+import { BrowserChrome } from './components/BrowserChrome';
+import { DevToolsPanel } from './components/DevToolsPanel';
+import { WindowsTaskbar } from './components/WindowsTaskbar';
+import { JAccountPage } from './components/JAccountPage';
 import { CoursePortal, hasTimeOverlap } from './components/CoursePortal';
-import { ReviewModal } from './components/ReviewModal';
-import { NoticeModal } from './components/NoticeModal';
+import { CommunityTab } from './components/CommunityTab';
+import { JwcTab } from './components/JwcTab';
 import { ChaosOverlay, ChaosState } from './components/ChaosOverlay';
-import { ResultReport } from './components/ResultReport';
 import { ComparisonModal } from './components/ComparisonModal';
-import { AchievementsModal } from './components/AchievementsModal';
-import { ACT1_TUTORIAL_STEPS, TutorialOverlay } from './components/TutorialOverlay';
-import { ALL_ACHIEVEMENTS, loadPersistent, savePersistent } from './utils/storage';
-import {
-  playCrashSound,
-  playErrorSound,
-  playFanfareSound,
-  playSuccessSound,
-  playTickSound,
-} from './utils/sound';
+import { PrintTimetableSheet, ResultReport } from './components/ResultReport';
+import { TUTORIAL_STEPS, TutorialOverlay } from './components/TutorialOverlay';
+import { exportTimetablePng } from './utils/exportTimetable';
+
+const URL_MAP: Record<string, string> = {
+  login: 'https://i.sjtu.edu.cn/xtgl/login_slogin.html',
+  kickout: 'https://i.sjtu.edu.cn/xtgl/login_slogin.html?kickout=1',
+  xuanke: 'https://i.sjtu.edu.cn/xsxk/zzxkyzb_cxZzxkYzbIndex.html?gnmkdm=N253512&layout=default',
+  community: 'https://course.sjtu.plus/',
+  jwc: 'https://www.jwc.sjtu.edu.cn/content.jsp?urltype=news.NewsContentUrl&wbtreeid=1222&wbnewsid=138561',
+};
 
 const createInitialCounts = (mode: GameMode): Record<string, number> => {
   const counts: Record<string, number> = {};
@@ -47,17 +53,12 @@ const createInitialCounts = (mode: GameMode): Record<string, number> => {
 const createEmptyStats = (): GameStats => ({
   startTime: Date.now(),
   endTime: Date.now(),
-  totalClicks: 0,
-  droppedCount: 0,
   crashCount: 0,
   kickoutCount: 0,
   rateLimitCount: 0,
   lotteryWon: 0,
   lotteryLost: 0,
-  conflictBlocked: 0,
-  f12Switched: false,
-  noticesOpened: 0,
-  reviewsChecked: 0,
+  droppedCount: 0,
 });
 
 interface LotteryModalData {
@@ -68,21 +69,25 @@ interface LotteryModalData {
   lost: string[];
   nextPhase: RoundPhase;
   nextLabel: string;
+  nextTransition?: string;
 }
 
 export default function App() {
-  const [persist, setPersist] = useState<PersistentData>(() => loadPersistent());
   const [mode, setMode] = useState<GameMode>('story');
-  const [phase, setPhase] = useState<RoundPhase>('login');
-  const [prevPhaseBeforeKickout, setPrevPhaseBeforeKickout] = useState<RoundPhase>('story_haixuan');
-  const [isKickout, setIsKickout] = useState(false);
+  const [lagLevel, setLagLevel] = useState<LagLevel>(1);
+  const [profile, setProfile] = useState<StudentProfile>({ name: '张三', studentId: '525010910001' });
+  const [enableTutorial, setEnableTutorial] = useState(true);
 
-  const [settings, setSettings] = useState<SandboxSettings>(() => ({
-    lagLevel: 1,
-    memeLevel: 1,
-    soundEnabled: loadPersistent().soundEnabled,
-    tickerEnabled: loadPersistent().tickerEnabled,
-  }));
+  const [phase, setPhase] = useState<RoundPhase>('start');
+  const [activeTab, setActiveTab] = useState<BrowserTabId>('xuanke');
+  const [hasSecondXuankeTab, setHasSecondXuankeTab] = useState(false);
+  const [tab1LoggedIn, setTab1LoggedIn] = useState(false);
+  const [tab1Kickout, setTab1Kickout] = useState(false);
+
+  const [devToolsOpen, setDevToolsOpen] = useState(false);
+  const [jwcOverride, setJwcOverride] = useState<JwcOverride>({ preset: 'none' });
+  const [jwcActIndex, setJwcActIndex] = useState(1);
+  const [jwcUnread, setJwcUnread] = useState(false);
 
   const [enrolledCounts, setEnrolledCounts] = useState<Record<string, number>>(() =>
     createInitialCounts('story')
@@ -90,133 +95,118 @@ export default function App() {
   const [hiddenFullSections, setHiddenFullSections] = useState<Set<string>>(new Set());
   const [enrollments, setEnrollments] = useState<Enrollment[]>([]);
   const [stats, setStats] = useState<GameStats>(createEmptyStats);
-  const [sessionAchievements, setSessionAchievements] = useState<string[]>([]);
 
   const [toast, setToast] = useState<{ type: 'info' | 'success' | 'error'; text: string } | null>(
     null
   );
   const [chaos, setChaos] = useState<ChaosState>({ type: 'none' });
   const [crashAttempts, setCrashAttempts] = useState(0);
-  const [crashSeconds, setCrashSeconds] = useState(0); // 0..5 => 20:44:55 -> 20:45:00
+  const [crashSeconds, setCrashSeconds] = useState(0);
+  const [crashNoticePublished, setCrashNoticePublished] = useState(false);
+  const [adjustNoticePublished, setAdjustNoticePublished] = useState(false);
 
-  const [reviewTarget, setReviewTarget] = useState<{ course: Course; section: Section } | null>(
-    null
-  );
-  const [noticeModal, setNoticeModal] = useState<{
-    kind: 'pause' | 'adjust';
-    afterClose: RoundPhase | null;
-    closeLabel: string;
-  } | null>(null);
-  const [noticeVariant, setNoticeVariant] = useState(0);
-
-  const [showSettings, setShowSettings] = useState(false);
-  const [showAchievements, setShowAchievements] = useState(false);
-  const [dropTargetId, setDropTargetId] = useState<string | null>(null);
   const [lotteryModal, setLotteryModal] = useState<LotteryModalData | null>(null);
-
+  const [dropTargetId, setDropTargetId] = useState<string | null>(null);
+  const [showTimetableModal, setShowTimetableModal] = useState(false);
+  const [timetableExported, setTimetableExported] = useState(false);
   const [tutorialStep, setTutorialStep] = useState<number | null>(null);
-  const [showActBrief, setShowActBrief] = useState(false);
-  const [timeLeft, setTimeLeft] = useState<number | null>(null);
+  const [transitionText, setTransitionText] = useState<string | null>(null);
+  const [speedrunTimeLeft, setSpeedrunTimeLeft] = useState<number | null>(null);
 
   const clickTimesRef = useRef<number[]>([]);
-  const rateLimitTimerRef = useRef<number | null>(null);
 
-  const updatePersist = useCallback((fn: (prev: PersistentData) => PersistentData) => {
-    setPersist((prev) => {
-      const next = fn(prev);
-      savePersistent(next);
-      return next;
-    });
-  }, []);
-
-  const showToast = useCallback((type: 'info' | 'success' | 'error', text: string) => {
-    setToast({ type, text });
-  }, []);
-
-  const startGame = useCallback(
-    (selectedMode: GameMode) => {
-      setMode(selectedMode);
-      setIsKickout(false);
-      setEnrolledCounts(createInitialCounts(selectedMode));
-      setHiddenFullSections(new Set());
-      setEnrollments([]);
-      setStats(createEmptyStats());
-      setSessionAchievements([]);
-      setCrashAttempts(0);
-      setCrashSeconds(0);
-      setChaos({ type: 'none' });
-      setLotteryModal(null);
-      setNoticeModal(null);
-      setDropTargetId(null);
-      clickTimesRef.current = [];
-
-      if (selectedMode === 'story') {
-        setPhase('story_haixuan');
-        setTimeLeft(null);
-        setShowActBrief(false);
-        setTutorialStep(0);
-        showToast(
-          'info',
-          '第 1 幕：2026-12-16 海选开始！点击老师名可看选课社区评价，选完点击右上角「结束海选并放榜」。'
-        );
-      } else {
-        setPhase('speedrun_countdown');
-        setTutorialStep(null);
-        setShowActBrief(false);
-        setTimeLeft(5);
-        showToast('info', '20:44:55 就绪！5 秒后准点开闸！');
-      }
-    },
-    [showToast]
-  );
-
-  // Act 3 clock ticking 20:44:55 -> 20:45:00
+  // Global F12 toggles mock Chrome DevTools panel
   useEffect(() => {
-    if (phase !== 'story_2045_crash') return;
-    if (crashSeconds >= 5) return;
-    const id = window.setTimeout(() => {
-      setCrashSeconds((s) => {
-        const next = s + 1;
-        playTickSound(settings.soundEnabled);
-        if (next === 5) {
-          showToast('error', '20:45:00 到了！全校同时涌入，快点「刷新」或「选课」开抢！');
-        }
-        return next;
-      });
-    }, 1000);
-    return () => window.clearTimeout(id);
-  }, [phase, crashSeconds, settings.soundEnabled, showToast]);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'F12' && phase !== 'start' && phase !== 'result') {
+        e.preventDefault();
+        setDevToolsOpen((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [phase]);
 
-  // Speedrun countdown & live timer
+  const flashTransition = useCallback((text: string, cb: () => void) => {
+    setTransitionText(text);
+    window.setTimeout(() => {
+      cb();
+      window.setTimeout(() => setTransitionText(null), 500);
+    }, 550);
+  }, []);
+
+  const startSimulation = useCallback(() => {
+    setActiveTab('xuanke');
+    setHasSecondXuankeTab(false);
+    setTab1LoggedIn(false);
+    setTab1Kickout(false);
+    setDevToolsOpen(false);
+    setJwcOverride({ preset: 'none' });
+    setJwcActIndex(1);
+    setJwcUnread(false);
+    setEnrolledCounts(createInitialCounts(mode));
+    setHiddenFullSections(new Set());
+    setEnrollments([]);
+    setStats(createEmptyStats());
+    setToast(null);
+    setChaos({ type: 'none' });
+    setCrashAttempts(0);
+    setCrashSeconds(0);
+    setCrashNoticePublished(false);
+    setAdjustNoticePublished(false);
+    setLotteryModal(null);
+    setDropTargetId(null);
+    setShowTimetableModal(false);
+    clickTimesRef.current = [];
+
+    if (mode === 'story') {
+      setPhase('story_haixuan');
+      setSpeedrunTimeLeft(null);
+      setTutorialStep(enableTutorial ? 0 : null);
+    } else {
+      setPhase('speedrun_countdown');
+      setSpeedrunTimeLeft(5);
+      setTutorialStep(null);
+    }
+  }, [mode, enableTutorial]);
+
+  // Act 3 clock: 20:44:55 -> 20:45:00
+  useEffect(() => {
+    if (phase !== 'story_2045_crash' || !tab1LoggedIn) return;
+    if (crashSeconds >= 5) return;
+    const id = window.setTimeout(() => setCrashSeconds((s) => s + 1), 1000);
+    return () => window.clearTimeout(id);
+  }, [phase, tab1LoggedIn, crashSeconds]);
+
+  // Speedrun timer
   useEffect(() => {
     if (phase !== 'speedrun_countdown' && phase !== 'speedrun_live') return;
-    if (timeLeft === null) return;
-    if (timeLeft <= 0) {
+    if (!tab1LoggedIn || speedrunTimeLeft === null) return;
+    if (speedrunTimeLeft <= 0) {
       if (phase === 'speedrun_countdown') {
         setPhase('speedrun_live');
-        setTimeLeft(90);
-        playFanfareSound(settings.soundEnabled);
-        showToast('success', '🔥 20:45:00 开闸！冲啊！');
+        setSpeedrunTimeLeft(90);
       } else {
-        finishGame();
+        setStats((s) => ({ ...s, endTime: Date.now() }));
+        setPhase('result');
       }
       return;
     }
-    const id = window.setTimeout(() => {
-      setTimeLeft((t) => (t === null ? null : t - 1));
-      if (phase === 'speedrun_countdown') playTickSound(settings.soundEnabled);
-    }, 1000);
+    const id = window.setTimeout(
+      () => setSpeedrunTimeLeft((t) => (t === null ? null : t - 1)),
+      1000
+    );
     return () => window.clearTimeout(id);
-  }, [phase, timeLeft, settings.soundEnabled]);
+  }, [phase, tab1LoggedIn, speedrunTimeLeft]);
 
-  // Bot simulation ticking during active rounds
+  // Bot activity
   useEffect(() => {
+    if (!tab1LoggedIn) return;
     const isLottery =
       phase === 'story_haixuan' || phase === 'story_re_haixuan_1' || phase === 'story_re_haixuan_2';
     const isLive = phase === 'story_final_grab' || phase === 'speedrun_live';
     if (!isLottery && !isLive) return;
 
-    const intervalMs = isLive ? 1400 : 1800;
     const id = window.setInterval(() => {
       setEnrolledCounts((prev) => {
         const next = { ...prev };
@@ -224,9 +214,9 @@ export default function App() {
           if (hiddenFullSections.has(s.id)) continue;
           const cur = next[s.id] ?? s.initialEnrolled;
           if (isLottery) {
-            const targetCap = Math.round(s.capacity * s.botDemand);
-            if (cur < targetCap && Math.random() < 0.45) {
-              next[s.id] = cur + Math.max(1, Math.round((targetCap - cur) * 0.12));
+            const target = Math.round(s.capacity * s.botDemand);
+            if (cur < target && Math.random() < 0.45) {
+              next[s.id] = cur + Math.max(1, Math.round((target - cur) * 0.12));
             }
           } else {
             if (cur < s.capacity && Math.random() < 0.24 + s.botSpeed * 0.22) {
@@ -238,10 +228,9 @@ export default function App() {
         }
         return next;
       });
-    }, intervalMs);
-
+    }, isLive ? 1400 : 1800);
     return () => window.clearInterval(id);
-  }, [phase, hiddenFullSections]);
+  }, [phase, tab1LoggedIn, hiddenFullSections]);
 
   // Rate-limit countdown
   useEffect(() => {
@@ -250,78 +239,53 @@ export default function App() {
       setChaos({ type: 'none' });
       return;
     }
-    rateLimitTimerRef.current = window.setTimeout(() => {
+    const id = window.setTimeout(() => {
       setChaos((c) =>
         c.type === 'rate_limit' ? { type: 'rate_limit', secondsLeft: c.secondsLeft - 1 } : c
       );
     }, 1000);
-    return () => {
-      if (rateLimitTimerRef.current) window.clearTimeout(rateLimitTimerRef.current);
-    };
+    return () => window.clearTimeout(id);
   }, [chaos]);
 
-  const checkRateLimit = (): boolean => {
+  const checkRateLimit = () => {
     const now = Date.now();
     clickTimesRef.current = [...clickTimesRef.current.filter((t) => now - t < 3000), now];
-    setStats((s) => ({ ...s, totalClicks: s.totalClicks + 1 }));
     if (clickTimesRef.current.length > 5) {
       clickTimesRef.current = [];
-      playErrorSound(settings.soundEnabled);
       setStats((s) => ({ ...s, rateLimitCount: s.rateLimitCount + 1 }));
-      setChaos({ type: 'rate_limit', secondsLeft: settings.memeLevel === 2 ? 6 : 4 });
+      setChaos({ type: 'rate_limit', secondsLeft: 5 });
       return true;
     }
     return false;
   };
 
-  /** 超拟真长尾延迟模拟（AJAX 请求用正方灰色 loading 条，无假队列弹窗） */
-  const withRealisticAjax = (
-    message: string,
-    action: () => void,
-    isLiveGrab = false
-  ) => {
+  const withRealisticAjax = (message: string, action: () => void, isLiveGrab = false) => {
     const jitter = () => {
-      if (settings.lagLevel === 0) return 80 + Math.random() * 140;
-      if (settings.lagLevel === 1) {
-        return Math.random() < 0.25 ? 1400 + Math.random() * 1100 : 320 + Math.random() * 480;
-      }
-      // 地狱土豆：长尾卡顿极其逼真
-      return Math.random() < 0.4 ? 2200 + Math.random() * 1400 : 650 + Math.random() * 900;
+      if (lagLevel === 0) return 100 + Math.random() * 140;
+      if (lagLevel === 1) return Math.random() < 0.28 ? 1400 + Math.random() * 1200 : 320 + Math.random() * 480;
+      return Math.random() < 0.42 ? 2300 + Math.random() * 1400 : 700 + Math.random() * 900;
     };
-
     const delay = jitter();
-    const failChance = isLiveGrab
-      ? settings.lagLevel === 0
-        ? 0.04
-        : settings.lagLevel === 1
-        ? 0.16
-        : 0.3
-      : 0;
+    const failChance = isLiveGrab ? (lagLevel === 0 ? 0.04 : lagLevel === 1 ? 0.16 : 0.3) : 0;
 
     if (delay < 180 && failChance === 0) {
       action();
       return;
     }
-
     setChaos({ type: 'ajax_loading', message });
     window.setTimeout(() => {
       if (isLiveGrab && Math.random() < failChance) {
-        playCrashSound(settings.soundEnabled);
         setStats((s) => ({ ...s, crashCount: s.crashCount + 1 }));
         if (Math.random() < 0.55) {
           setChaos({ type: 'none' });
-          showToast(
-            'error',
-            Math.random() < 0.5
-              ? '选课失败：当前并发请求过多，系统繁忙，请稍后重试！'
-              : 'HTTP 502 Bad Gateway：上游教务节点响应超时'
-          );
+          setToast({
+            type: 'error',
+            text: Math.random() < 0.5 ? '选课失败：系统繁忙，请稍后再试' : 'HTTP 502 Bad Gateway',
+          });
         } else {
           setChaos({
             type: 'chrome_error',
             code: Math.random() < 0.7 ? 'ERR_EMPTY_RESPONSE' : 'ERR_CONNECTION_RESET',
-            attempts: 1,
-            maxAttempts: 1,
             isStoryCrash: false,
           });
         }
@@ -332,147 +296,53 @@ export default function App() {
     }, delay);
   };
 
-  const triggerKickout = () => {
-    playErrorSound(settings.soundEnabled);
-    setPrevPhaseBeforeKickout(phase);
-    setIsKickout(true);
-    setStats((s) => ({ ...s, kickoutCount: s.kickoutCount + 1 }));
-    setPhase('login');
-  };
-
   const triggerStoryCrashStep = () => {
     const nextAttempt = crashAttempts + 1;
     setCrashAttempts(nextAttempt);
     setStats((s) => ({ ...s, crashCount: s.crashCount + 1 }));
-
     setChaos({
       type: 'browser_hang',
       statusText:
         nextAttempt === 1
-          ? '正在等待 i.sjtu.mock 的响应…'
-          : '正在建立安全连接…（服务器无响应）',
+          ? '正在等待 i.sjtu.edu.cn 的响应...'
+          : '正在建立安全连接...',
     });
 
-    const hangMs = nextAttempt === 1 ? 2200 : nextAttempt === 2 ? 2600 : 1900;
     window.setTimeout(() => {
-      playCrashSound(settings.soundEnabled);
       if (nextAttempt >= 3) {
-        setChaos({ type: 'none' });
-        setNoticeVariant(0);
-        setNoticeModal({
-          kind: 'pause',
-          afterClose: 'story_repair_window',
-          closeLabel: '前往 12月29日 15:50 修复窗口期 →',
+        setCrashNoticePublished(true);
+        setJwcActIndex(3);
+        setJwcUnread(true);
+        setChaos({
+          type: 'chrome_error',
+          code: 'ERR_EMPTY_RESPONSE',
+          isStoryCrash: true,
         });
-        setStats((s) => ({ ...s, noticesOpened: s.noticesOpened + 1 }));
       } else {
         setChaos({
           type: 'chrome_error',
           code: nextAttempt === 1 ? 'ERR_EMPTY_RESPONSE' : 'ERR_CONNECTION_RESET',
-          attempts: nextAttempt,
-          maxAttempts: 3,
           isStoryCrash: true,
         });
       }
-    }, hangMs);
+    }, nextAttempt === 1 ? 2400 : 2800);
   };
-
-  const finishGame = useCallback(() => {
-    const endTime = Date.now();
-    const finalStats = { ...stats, endTime };
-    setStats(finalStats);
-
-    const items = enrollments
-      .map((e) => findSection(e.sectionId))
-      .filter((x): x is NonNullable<typeof x> => x !== undefined);
-
-    const totalCredits = items.reduce((s, x) => s + x.course.credits, 0);
-    const avgRating =
-      items.length > 0
-        ? items.reduce((s, x) => s + x.section.review.rating, 0) / items.length
-        : 0;
-    const early8Count = items.filter((x) =>
-      x.section.timeSlots.some((slot) => slot.start <= 2)
-    ).length;
-    const lowRatingCount = items.filter((x) => x.section.review.rating < 2.5).length;
-
-    const achievedIds: string[] = [];
-    if (finalStats.crashCount > 0) achievedIds.push('potato_survivor');
-    if (finalStats.rateLimitCount > 0) achievedIds.push('script_kid');
-    if (finalStats.kickoutCount > 0) achievedIds.push('kickout_veteran');
-    if (finalStats.f12Switched) achievedIds.push('f12_master');
-    if (lowRatingCount === 0 && items.length >= 5) achievedIds.push('zero_mine');
-    if (items.some((x) => x.section.teacher === '马保国')) achievedIds.push('ma_baoguo');
-    if (items.some((x) => x.section.teacher === '孙笑川')) achievedIds.push('sun_xiaochuan');
-    if (items.some((x) => x.section.teacher === '张雪峰')) achievedIds.push('zhang_xuefeng');
-    if (early8Count >= 3) achievedIds.push('early_bird');
-    if (mode === 'story') {
-      achievedIds.push('repair_scout');
-      achievedIds.push('story_clear');
-    } else {
-      achievedIds.push('speedrun_clear');
-    }
-    if (finalStats.droppedCount > 0) achievedIds.push('drop_survivor');
-    if (lowRatingCount >= 2) achievedIds.push('hell_collector');
-
-    const titles = achievedIds
-      .map((id) => ALL_ACHIEVEMENTS.find((a) => a.id === id)?.title)
-      .filter((t): t is string => !!t);
-    setSessionAchievements(titles);
-
-    updatePersist((prev) => {
-      const nextAch = { ...prev.unlockedAchievements };
-      for (const id of achievedIds) {
-        const def = ALL_ACHIEVEMENTS.find((a) => a.id === id);
-        if (def && !nextAch[id]) {
-          nextAch[id] = { title: def.title, desc: def.desc, firstUnlockedAt: Date.now() };
-        }
-      }
-      return {
-        ...prev,
-        totalRuns: prev.totalRuns + 1,
-        bestAvgRating: Math.max(prev.bestAvgRating, avgRating),
-        bestCredits: Math.max(prev.bestCredits, totalCredits),
-        unlockedAchievements: nextAch,
-      };
-    });
-
-    playFanfareSound(settings.soundEnabled);
-    setPhase('result');
-  }, [stats, enrollments, mode, settings.soundEnabled, updatePersist]);
 
   const handleSelect = (course: Course, section: Section) => {
     if (checkRateLimit()) return;
     if (phase === 'story_repair_window') return;
-
     if (phase === 'story_2045_crash') {
-      if (crashSeconds < 5) {
-        playErrorSound(settings.soundEnabled);
-        showToast('error', '对不起，当前不属于选课阶段（未到 20:45:00）！');
-        return;
-      }
-      triggerStoryCrashStep();
+      if (crashSeconds >= 5) triggerStoryCrashStep();
       return;
     }
 
-    const conflictItem = enrollments.find((e) => {
+    const conflict = enrollments.some((e) => {
       if (e.courseId === course.id) return false;
-      const found = findSection(e.sectionId);
-      return found ? hasTimeOverlap(found.section, section) : false;
+      const f = findSection(e.sectionId);
+      return f ? hasTimeOverlap(f.section, section) : false;
     });
-    if (conflictItem) {
-      playErrorSound(settings.soundEnabled);
-      setStats((s) => ({ ...s, conflictBlocked: s.conflictBlocked + 1 }));
-      showToast('error', '选课失败：与已选课程存在时间冲突！');
-      return;
-    }
-
-    if (
-      (phase === 'story_final_grab' || phase === 'speedrun_live') &&
-      settings.memeLevel === 2 &&
-      Math.random() < 0.08
-    ) {
-      triggerKickout();
+    if (conflict) {
+      setToast({ type: 'error', text: '与已选课程存在时间冲突！' });
       return;
     }
 
@@ -480,21 +350,14 @@ export default function App() {
       phase === 'story_haixuan' || phase === 'story_re_haixuan_1' || phase === 'story_re_haixuan_2';
 
     withRealisticAjax(
-      isLottery ? '正在提交海选志愿，请稍候…' : '正在提交选课请求，请稍候…',
+      isLottery ? '正在提交选课请求，请稍候...' : '正在选课，请稍候...',
       () => {
         const cur = enrolledCounts[section.id] ?? section.initialEnrolled;
         if (!isLottery && cur >= section.capacity) {
-          playErrorSound(settings.soundEnabled);
-          showToast(
-            'error',
-            `选课失败：${section.teacher} 教学班人数已满（${cur}/${section.capacity}），请等待他人退课。`
-          );
+          setToast({ type: 'error', text: `该教学班人数已满（${cur}/${section.capacity}）！` });
           return;
         }
-        setEnrolledCounts((prev) => ({
-          ...prev,
-          [section.id]: (prev[section.id] ?? section.initialEnrolled) + 1,
-        }));
+        setEnrolledCounts((prev) => ({ ...prev, [section.id]: cur + 1 }));
         setEnrollments((prev) => [
           ...prev,
           {
@@ -504,13 +367,10 @@ export default function App() {
             round: phase,
           },
         ]);
-        playSuccessSound(settings.soundEnabled);
-        showToast(
-          'success',
-          isLottery
-            ? `已加入海选志愿：${course.name}（${section.teacher}）`
-            : `选课成功：${course.name}（${section.teacher}）已加入课表！`
-        );
+        setToast({
+          type: 'success',
+          text: isLottery ? '已选入志愿，等待筛选。' : '选课成功！',
+        });
       },
       !isLottery
     );
@@ -518,7 +378,6 @@ export default function App() {
 
   const handleConfirmDrop = () => {
     if (!dropTargetId) return;
-    const found = findSection(dropTargetId);
     setEnrollments((prev) => prev.filter((e) => e.sectionId !== dropTargetId));
     setEnrolledCounts((prev) => ({
       ...prev,
@@ -526,48 +385,44 @@ export default function App() {
     }));
     setStats((s) => ({ ...s, droppedCount: s.droppedCount + 1 }));
     setDropTargetId(null);
-    playTickSound(settings.soundEnabled);
-    if (found) {
-      showToast('info', `已退选：${found.course.name}（${found.section.teacher}），名额已释放。`);
-    }
+    setToast({ type: 'info', text: '退选成功。' });
   };
 
   const runLottery = (
-    roundTitle: string,
+    title: string,
     nextPhase: RoundPhase,
     nextLabel: string,
+    nextTransition: string,
     hideFullAfter: boolean
   ) => {
     const before = [...enrollments];
+    const after: Enrollment[] = [];
     const won: string[] = [];
     const lost: string[] = [];
     const newHidden = new Set(hiddenFullSections);
     const updatedCounts = { ...enrolledCounts };
 
-    const after: Enrollment[] = [];
     for (const e of enrollments) {
       if (e.status === 'enrolled') {
         after.push(e);
         continue;
       }
-      const found = findSection(e.sectionId);
-      if (!found) continue;
-      const cur = updatedCounts[e.sectionId] ?? found.section.initialEnrolled;
-      const prob = cur <= found.section.capacity ? 1 : found.section.capacity / cur;
+      const f = findSection(e.sectionId);
+      if (!f) continue;
+      const cur = updatedCounts[e.sectionId] ?? f.section.initialEnrolled;
+      const prob = cur <= f.section.capacity ? 1 : f.section.capacity / cur;
       if (Math.random() <= prob) {
         after.push({ ...e, status: 'enrolled' });
-        won.push(`${found.course.name}（${found.section.teacher}）`);
+        won.push(`${f.course.name}（${f.section.teacher}）`);
       } else {
-        lost.push(`${found.course.name}（${found.section.teacher}）`);
+        lost.push(`${f.course.name}（${f.section.teacher}）`);
       }
     }
 
     if (hideFullAfter) {
       for (const s of ALL_SECTIONS) {
-        const cur = updatedCounts[s.id] ?? s.initialEnrolled;
-        if (cur >= s.capacity) newHidden.add(s.id);
+        if ((updatedCounts[s.id] ?? s.initialEnrolled) >= s.capacity) newHidden.add(s.id);
       }
-      // Guarantee at least one fallback per major & PE remains available
       for (const c of COURSES) {
         if (c.category !== 'major' && c.category !== 'pe') continue;
         if (after.some((e) => e.courseId === c.id)) continue;
@@ -589,218 +444,332 @@ export default function App() {
       lotteryWon: s.lotteryWon + won.length,
       lotteryLost: s.lotteryLost + lost.length,
     }));
-    setLotteryModal({ title: roundTitle, before, after, won, lost, nextPhase, nextLabel });
+    setLotteryModal({ title, before, after, won, lost, nextPhase, nextLabel, nextTransition });
   };
 
-  const handleAdvanceRound = () => {
+  const handleTaskbarAction = () => {
+    setToast(null);
     if (phase === 'story_haixuan') {
-      runLottery('第 2 幕 · 12/24 海选放榜前后对比', 'story_2045_crash', '前往 12月28日 20:45 抢选 →', true);
+      runLottery(
+        '海选筛选结果',
+        'story_2045_crash',
+        '前往 12月28日 20:44 抢选',
+        '2026年12月28日  20:44:55',
+        true
+      );
     } else if (phase === 'story_2045_crash') {
-      if (crashSeconds < 5) {
-        playErrorSound(settings.soundEnabled);
-        showToast('error', '未到 20:45:00，当前不属于选课阶段！');
-      } else {
-        triggerStoryCrashStep();
-      }
-    } else if (phase === 'story_repair_window') {
-      setNoticeModal({
-        kind: 'adjust',
-        afterClose: 'story_re_haixuan_1',
-        closeLabel: '明白，进入 12/29 18:00 第一次海选 →',
+      flashTransition('2026年12月29日  15:50', () => {
+        setChaos({ type: 'none' });
+        setPhase('story_repair_window');
+        setActiveTab('xuanke');
       });
-      setStats((s) => ({ ...s, noticesOpened: s.noticesOpened + 1 }));
+    } else if (phase === 'story_repair_window') {
+      if (!adjustNoticePublished) {
+        flashTransition('2026年12月29日  16:10', () => {
+          setAdjustNoticePublished(true);
+          setJwcActIndex(4);
+          setJwcUnread(true);
+          setActiveTab('jwc');
+        });
+      } else {
+        flashTransition('2026年12月29日  18:00', () => {
+          setPhase('story_re_haixuan_1');
+          setActiveTab('xuanke');
+        });
+      }
     } else if (phase === 'story_re_haixuan_1') {
-      runLottery('第一次海选放榜前后对比', 'story_re_haixuan_2', '进入 12/30 第二次海选 →', true);
+      runLottery(
+        '第一次海选筛选结果',
+        'story_re_haixuan_2',
+        '进入 12月30日 18:00 第二次海选',
+        '2026年12月30日  18:00',
+        true
+      );
     } else if (phase === 'story_re_haixuan_2') {
-      runLottery('第二次海选放榜前后对比', 'story_final_grab', '进入 12/31 跨年夜抢选后半阶段 →', false);
+      runLottery(
+        '第二次海选筛选结果',
+        'story_final_grab',
+        '进入 12月31日 20:45 抢选后半阶段',
+        '2026年12月31日  20:45',
+        false
+      );
     } else if (phase === 'story_final_grab' || phase === 'speedrun_live') {
-      finishGame();
+      setStats((s) => ({ ...s, endTime: Date.now() }));
+      setPhase('result');
     }
   };
 
-  const handleRefresh = () => {
+  const handleBrowserReload = () => {
+    if (activeTab === 'jwc') {
+      setJwcOverride({ preset: 'none' });
+      return;
+    }
+    if (activeTab !== 'xuanke') return;
     if (checkRateLimit()) return;
-    if (phase === 'story_2045_crash') {
-      if (crashSeconds < 5) {
-        playErrorSound(settings.soundEnabled);
-        showToast('error', '对不起，当前不属于选课阶段（未到 20:45:00）。');
-        return;
+    if (phase === 'story_2045_crash' && tab1LoggedIn) {
+      if (crashSeconds >= 5) {
+        triggerStoryCrashStep();
+      } else {
+        setToast({ type: 'error', text: '当前不属于选课阶段' });
       }
-      triggerStoryCrashStep();
       return;
     }
     withRealisticAjax(
-      '正在刷新教学班容量…',
-      () => showToast('info', '已刷新最新教学班人数。'),
+      '正在加载数据...',
+      () => setToast(null),
       phase === 'story_final_grab' || phase === 'speedrun_live'
     );
   };
 
-  const crashClockText = `20:44:${String(55 + Math.min(4, crashSeconds)).padStart(2, '0')}`;
-  const formattedCrashClock = crashSeconds >= 5 ? '20:45:00' : crashClockText;
+  const getClock = () => {
+    switch (phase) {
+      case 'story_haixuan':
+        return { date: '2026/12/16', time: '13:20' };
+      case 'story_2045_crash':
+        return {
+          date: '2026/12/28',
+          time: crashNoticePublished
+            ? '21:25'
+            : crashSeconds >= 5
+            ? '20:45'
+            : `20:44:${String(55 + crashSeconds).padStart(2, '0')}`,
+        };
+      case 'story_repair_window':
+        return { date: '2026/12/29', time: adjustNoticePublished ? '16:10' : '15:50' };
+      case 'story_re_haixuan_1':
+        return { date: '2026/12/29', time: '18:18' };
+      case 'story_re_haixuan_2':
+        return { date: '2026/12/30', time: '18:12' };
+      case 'story_final_grab':
+        return { date: '2026/12/31', time: '20:45' };
+      case 'speedrun_countdown':
+        return { date: '2026/12/28', time: `20:44:${String(60 - (speedrunTimeLeft ?? 5)).padStart(2, '0')}` };
+      default:
+        return { date: '2026/12/28', time: '20:45' };
+    }
+  };
 
-  if (phase === 'login') {
+  const getTaskbarAction = (): { label?: string; disabled?: boolean } => {
+    if (!tab1LoggedIn) return {};
+    switch (phase) {
+      case 'story_haixuan':
+        return { label: '快进到 12/24 海选放榜 ▶' };
+      case 'story_2045_crash':
+        return crashNoticePublished
+          ? { label: '快进到 12/29 15:50 修复窗口期 ▶' }
+          : {};
+      case 'story_repair_window':
+        return adjustNoticePublished
+          ? { label: '快进到 12/29 18:00 第一次海选 ▶' }
+          : { label: '快进到 12/29 16:10 查看新通知 ▶' };
+      case 'story_re_haixuan_1':
+        return { label: '快进到 12/30 放榜 ▶' };
+      case 'story_re_haixuan_2':
+        return { label: '快进到 12/31 放榜 ▶' };
+      case 'story_final_grab':
+      case 'speedrun_live':
+        return { label: '结束选课并生成课表 ▶' };
+      default:
+        return {};
+    }
+  };
+
+  if (phase === 'start') {
     return (
-      <>
-        <JAccountLogin
-          mode={mode}
-          onModeChange={setMode}
-          settings={settings}
-          onSettingsChange={(s) => {
-            setSettings(s);
-            updatePersist((p) => ({
-              ...p,
-              soundEnabled: s.soundEnabled,
-              tickerEnabled: s.tickerEnabled,
-            }));
-          }}
-          profile={persist.profile}
-          onProfileChange={(profile) => updatePersist((p) => ({ ...p, profile }))}
-          onOpenAchievements={() => setShowAchievements(true)}
-          isKickout={isKickout}
-          onLogin={() => {
-            if (isKickout) {
-              setIsKickout(false);
-              setPhase(prevPhaseBeforeKickout);
-              showToast('success', '重登成功！已选课程已保留，继续抢课吧。');
-            } else {
-              startGame(mode);
-            }
-          }}
-        />
-        {showAchievements && (
-          <AchievementsModal data={persist} onClose={() => setShowAchievements(false)} />
-        )}
-      </>
+      <StartScreen
+        mode={mode}
+        onModeChange={setMode}
+        lagLevel={lagLevel}
+        onLagChange={setLagLevel}
+        profile={profile}
+        onProfileChange={setProfile}
+        enableTutorial={enableTutorial}
+        onToggleTutorial={setEnableTutorial}
+        onStart={startSimulation}
+      />
     );
   }
 
   if (phase === 'result') {
     return (
-      <>
-        <ResultReport
-          mode={mode}
-          profile={persist.profile}
-          enrollments={enrollments}
-          stats={stats}
-          newAchievements={sessionAchievements}
-          onRestart={(m) => startGame(m)}
-          onOpenAchievements={() => setShowAchievements(true)}
-        />
-        {showAchievements && (
-          <AchievementsModal data={persist} onClose={() => setShowAchievements(false)} />
-        )}
-      </>
+      <ResultReport
+        mode={mode}
+        profile={profile}
+        enrollments={enrollments}
+        stats={stats}
+        onRestart={(m) => {
+          setMode(m);
+          setPhase('start');
+        }}
+      />
     );
   }
+
+  const clock = getClock();
+  const tbAction = getTaskbarAction();
+  const currentUrl =
+    activeTab === 'community'
+      ? URL_MAP.community
+      : activeTab === 'jwc'
+      ? URL_MAP.jwc
+      : activeTab === 'xuanke2'
+      ? URL_MAP.xuanke
+      : !tab1LoggedIn
+      ? tab1Kickout
+        ? URL_MAP.kickout
+        : URL_MAP.login
+      : URL_MAP.xuanke;
+
+  const xuankeTitle =
+    chaos.type === 'chrome_error' && activeTab === 'xuanke'
+      ? 'i.sjtu.edu.cn'
+      : !tab1LoggedIn
+      ? '上海交通大学教学信息服务网'
+      : '自主选课';
 
   const dropInfo = dropTargetId ? findSection(dropTargetId) : null;
 
   return (
-    <>
-      <CoursePortal
-        courses={COURSES}
-        profile={persist.profile}
-        phase={phase}
-        enrolledCounts={enrolledCounts}
-        hiddenFullSections={hiddenFullSections}
-        enrollments={enrollments}
-        timeLeft={timeLeft}
-        toast={toast}
-        soundEnabled={settings.soundEnabled}
-        tickerEnabled={settings.tickerEnabled}
-        showActBrief={showActBrief}
-        crashClockText={formattedCrashClock}
-        crashPhaseOpened={crashSeconds >= 5}
-        onDismissActBrief={() => setShowActBrief(false)}
-        onToggleSound={() => {
-          const nextVal = !settings.soundEnabled;
-          setSettings((s) => ({ ...s, soundEnabled: nextVal }));
-          updatePersist((p) => ({ ...p, soundEnabled: nextVal }));
+    <div className="desktop-shell">
+      <BrowserChrome
+        activeTab={activeTab}
+        hasSecondXuankeTab={hasSecondXuankeTab}
+        xuankeTabTitle={xuankeTitle}
+        jwcUnread={jwcUnread}
+        url={currentUrl}
+        isLoading={chaos.type === 'browser_hang'}
+        devToolsOpen={devToolsOpen}
+        onSelectTab={(t) => {
+          setActiveTab(t);
+          if (t === 'jwc') setJwcUnread(false);
         }}
-        onToggleTicker={() => {
-          const nextVal = !settings.tickerEnabled;
-          setSettings((s) => ({ ...s, tickerEnabled: nextVal }));
-          updatePersist((p) => ({ ...p, tickerEnabled: nextVal }));
-        }}
-        onSelect={handleSelect}
-        onRequestDrop={(id) => setDropTargetId(id)}
-        onOpenReview={(course, section) => {
-          setStats((s) => ({ ...s, reviewsChecked: s.reviewsChecked + 1 }));
-          setReviewTarget({ course, section });
-        }}
-        onOpenNotice={() => {
-          setStats((s) => ({ ...s, noticesOpened: s.noticesOpened + 1 }));
-          setNoticeModal({
-            kind:
-              phase === 'story_repair_window' ||
-              phase === 'story_re_haixuan_1' ||
-              phase === 'story_re_haixuan_2' ||
-              phase === 'story_final_grab'
-                ? 'adjust'
-                : 'pause',
-            afterClose: null,
-            closeLabel: '关闭通知',
-          });
-        }}
-        onOpenSettings={() => setShowSettings(true)}
-        onOpenTutorial={() => setTutorialStep(0)}
-        onOpenAchievements={() => setShowAchievements(true)}
-        onTriggerKickout={triggerKickout}
-        onRefresh={handleRefresh}
-        onAdvanceRound={handleAdvanceRound}
-        onSwitchToLogin={() => {
-          setIsKickout(false);
-          setPhase('login');
-        }}
-        onLazyExpand={(cb) => {
-          if (settings.lagLevel >= 1) {
-            withRealisticAjax('正在加载教学班数据…', cb, false);
-          } else {
-            cb();
+        onOpenSecondXuankeTab={() => {
+          setHasSecondXuankeTab(true);
+          setActiveTab('xuanke2');
+          if (tab1LoggedIn) {
+            setTab1LoggedIn(false);
+            setTab1Kickout(true);
+            setStats((s) => ({ ...s, kickoutCount: s.kickoutCount + 1 }));
           }
         }}
+        onCloseSecondXuankeTab={() => {
+          setHasSecondXuankeTab(false);
+          if (activeTab === 'xuanke2') setActiveTab('xuanke');
+        }}
+        onReload={handleBrowserReload}
+        onToggleDevTools={() => setDevToolsOpen((v) => !v)}
+        devTools={
+          <DevToolsPanel
+            override={jwcOverride}
+            onChange={(next) => {
+              setJwcOverride(next);
+              if (activeTab !== 'jwc') setActiveTab('jwc');
+            }}
+            onClose={() => setDevToolsOpen(false)}
+          />
+        }
+      >
+        {activeTab === 'xuanke' && (
+          <>
+            {!tab1LoggedIn ? (
+              <JAccountPage
+                isKickout={tab1Kickout}
+                onLogin={() => {
+                  setTab1LoggedIn(true);
+                  setTab1Kickout(false);
+                }}
+              />
+            ) : (
+              <CoursePortal
+                courses={COURSES}
+                profile={profile}
+                phase={phase}
+                enrolledCounts={enrolledCounts}
+                hiddenFullSections={hiddenFullSections}
+                enrollments={enrollments}
+                toast={toast}
+                crashPhaseOpened={crashSeconds >= 5}
+                onSelect={handleSelect}
+                onRequestDrop={(id) => setDropTargetId(id)}
+                onOpenTimetableModal={() => setShowTimetableModal(true)}
+                onLazyExpand={(cb) => {
+                  if (lagLevel >= 1) {
+                    withRealisticAjax('正在加载...', cb, false);
+                  } else {
+                    cb();
+                  }
+                }}
+              />
+            )}
+            <ChaosOverlay
+              state={chaos}
+              onRetryCrash={() => {
+                if (chaos.type === 'chrome_error' && chaos.isStoryCrash) {
+                  triggerStoryCrashStep();
+                } else {
+                  setChaos({ type: 'none' });
+                }
+              }}
+              onDismissCrash={() => setChaos({ type: 'none' })}
+            />
+          </>
+        )}
+
+        {activeTab === 'xuanke2' && (
+          <CoursePortal
+            courses={COURSES}
+            profile={profile}
+            phase={phase}
+            enrolledCounts={enrolledCounts}
+            hiddenFullSections={hiddenFullSections}
+            enrollments={enrollments}
+            toast={{ type: 'info', text: '已在当前标签页登录（原标签页已被踢下线）。' }}
+            crashPhaseOpened={crashSeconds >= 5}
+            onSelect={handleSelect}
+            onRequestDrop={(id) => setDropTargetId(id)}
+            onOpenTimetableModal={() => setShowTimetableModal(true)}
+            onLazyExpand={(cb) => cb()}
+          />
+        )}
+
+        {activeTab === 'community' && <CommunityTab courses={COURSES} />}
+
+        {activeTab === 'jwc' && (
+          <JwcTab
+            actIndex={jwcActIndex}
+            override={jwcOverride}
+            onNoticeViewed={() => setJwcUnread(false)}
+          />
+        )}
+      </BrowserChrome>
+
+      <WindowsTaskbar
+        clockDate={clock.date}
+        clockTime={clock.time}
+        actionLabel={tbAction.label}
+        actionDisabled={tbAction.disabled}
+        onAction={handleTaskbarAction}
+        onOpenTutorial={mode === 'story' ? () => setTutorialStep(0) : undefined}
+        onBackToStart={() => setPhase('start')}
+        speedrunSecondsLeft={
+          phase === 'speedrun_countdown' || phase === 'speedrun_live' ? speedrunTimeLeft : null
+        }
       />
+
+      {transitionText && (
+        <div className="time-transition-screen">
+          <div className="time-transition-text">{transitionText}</div>
+        </div>
+      )}
 
       <TutorialOverlay
-        stepIndex={tutorialStep}
-        onPrev={() => setTutorialStep((i) => (i === null ? null : Math.max(0, i - 1)))}
+        step={tutorialStep}
+        onPrev={() => setTutorialStep((s) => (s === null ? null : Math.max(0, s - 1)))}
         onNext={() =>
-          setTutorialStep((i) => {
-            if (i === null) return null;
-            return i + 1 >= ACT1_TUTORIAL_STEPS.length ? null : i + 1;
-          })
+          setTutorialStep((s) => (s === null || s + 1 >= TUTORIAL_STEPS.length ? null : s + 1))
         }
-        onSkip={() => setTutorialStep(null)}
+        onClose={() => setTutorialStep(null)}
       />
-
-      {reviewTarget && (
-        <ReviewModal
-          course={reviewTarget.course}
-          section={reviewTarget.section}
-          onClose={() => setReviewTarget(null)}
-        />
-      )}
-
-      {noticeModal && (
-        <NoticeModal
-          kind={noticeModal.kind}
-          variantIndex={noticeVariant}
-          closeLabel={noticeModal.closeLabel}
-          onCycleVariant={() => {
-            setNoticeVariant((v) => v + 1);
-            setStats((s) => ({ ...s, f12Switched: true }));
-          }}
-          onClose={() => {
-            const next = noticeModal.afterClose;
-            setNoticeModal(null);
-            if (next) {
-              setPhase(next);
-              setShowActBrief(true);
-            }
-          }}
-        />
-      )}
 
       {lotteryModal && (
         <ComparisonModal
@@ -811,107 +780,83 @@ export default function App() {
           lost={lotteryModal.lost}
           nextLabel={lotteryModal.nextLabel}
           onContinue={() => {
-            const next = lotteryModal.nextPhase;
+            const { nextPhase, nextTransition } = lotteryModal;
             setLotteryModal(null);
-            setPhase(next);
-            setShowActBrief(true);
-            if (next === 'story_2045_crash') {
-              setCrashAttempts(0);
-              setCrashSeconds(0);
-            }
+            const apply = () => {
+              setPhase(nextPhase);
+              setActiveTab('xuanke');
+              if (nextPhase === 'story_2045_crash') {
+                setCrashAttempts(0);
+                setCrashSeconds(0);
+                setCrashNoticePublished(false);
+              }
+            };
+            if (nextTransition) flashTransition(nextTransition, apply);
+            else apply();
           }}
         />
       )}
 
-      {dropInfo && (
-        <div className="modal-backdrop">
-          <div className="modal-card" style={{ maxWidth: 440 }}>
+      {showTimetableModal && (
+        <div className="modal-backdrop" onClick={() => setShowTimetableModal(false)}>
+          <div
+            className="modal-card wide"
+            style={{ maxWidth: 1020 }}
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="modal-hdr">
-              <div style={{ fontWeight: 700, color: '#c5221f' }}>⚠ 退选确认</div>
+              <strong>个人课表</strong>
+              <button
+                type="button"
+                className="btn-zf-reset"
+                onClick={() => setShowTimetableModal(false)}
+              >
+                关闭
+              </button>
             </div>
             <div className="modal-body">
-              确定要退选 <strong>{dropInfo.course.name}（{dropInfo.section.teacher}）</strong> 吗？
-              <div style={{ marginTop: 8, fontSize: 12.5, color: '#8b1e24' }}>
-                提醒：退掉高分好班的瞬间，其他同学可能在 0.3 秒内就把名额抢走了！
-              </div>
+              <PrintTimetableSheet
+                enrollments={enrollments}
+                profile={profile}
+                exported={timetableExported}
+                onExport={() => {
+                  const items = enrollments
+                    .map((e) => {
+                      const f = findSection(e.sectionId);
+                      return f ? { ...f, enrollment: e } : null;
+                    })
+                    .filter((x): x is NonNullable<typeof x> => x !== null);
+                  if (exportTimetablePng(items, profile)) {
+                    setTimetableExported(true);
+                    setTimeout(() => setTimetableExported(false), 2000);
+                  }
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {dropInfo && (
+        <div className="modal-backdrop">
+          <div className="modal-card" style={{ maxWidth: 420 }}>
+            <div className="modal-hdr">
+              <strong>退选确认</strong>
+            </div>
+            <div className="modal-body">
+              确认退选 <strong>{dropInfo.course.name}（{dropInfo.section.teacher}）</strong>？
             </div>
             <div className="modal-ftr">
-              <button type="button" className="btn-ghost" onClick={() => setDropTargetId(null)}>
-                手滑了，保留
+              <button type="button" className="btn-zf-reset" onClick={() => setDropTargetId(null)}>
+                取消
               </button>
-              <button type="button" className="btn-crimson" onClick={handleConfirmDrop}>
+              <button type="button" className="zf-op-btn drop" onClick={handleConfirmDrop}>
                 确定退选
               </button>
             </div>
           </div>
         </div>
       )}
-
-      {showSettings && (
-        <div className="modal-backdrop" onClick={() => setShowSettings(false)}>
-          <div className="modal-card" style={{ maxWidth: 460 }} onClick={(e) => e.stopPropagation()}>
-            <div className="modal-hdr">
-              <div style={{ fontWeight: 700 }}>⚙ 沙盒参数调节</div>
-              <button type="button" className="btn-ghost" onClick={() => setShowSettings(false)}>
-                关闭
-              </button>
-            </div>
-            <div className="modal-body" style={{ display: 'grid', gap: 14 }}>
-              <div className="slider-row">
-                <span>服务器卡顿强度</span>
-                <div className="seg-btns">
-                  {(['丝滑校园网', '正常期末周', '地狱土豆'] as const).map((label, idx) => (
-                    <button
-                      key={label}
-                      type="button"
-                      className={settings.lagLevel === idx ? 'active' : ''}
-                      onClick={() => setSettings({ ...settings, lagLevel: idx as 0 | 1 | 2 })}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div className="slider-row">
-                <span>整活与梗浓度</span>
-                <div className="seg-btns">
-                  {(['温和写实', '经典交大', '抽象拉满'] as const).map((label, idx) => (
-                    <button
-                      key={label}
-                      type="button"
-                      className={settings.memeLevel === idx ? 'active' : ''}
-                      onClick={() => setSettings({ ...settings, memeLevel: idx as 0 | 1 | 2 })}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-            <div className="modal-ftr">
-              <button type="button" className="btn-primary" onClick={() => setShowSettings(false)}>
-                保存并继续
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {showAchievements && (
-        <AchievementsModal data={persist} onClose={() => setShowAchievements(false)} />
-      )}
-
-      <ChaosOverlay
-        state={chaos}
-        onRetryCrash={() => {
-          if (chaos.type === 'chrome_error' && chaos.isStoryCrash) {
-            triggerStoryCrashStep();
-          } else {
-            setChaos({ type: 'none' });
-          }
-        }}
-        onDismissCrash={() => setChaos({ type: 'none' })}
-      />
-    </>
+    </div>
   );
 }

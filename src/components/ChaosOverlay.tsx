@@ -7,8 +7,6 @@ export type ChaosState =
   | {
       type: 'chrome_error';
       code: 'ERR_EMPTY_RESPONSE' | 'ERR_CONNECTION_RESET';
-      attempts: number;
-      maxAttempts: number;
       isStoryCrash: boolean;
     }
   | { type: 'rate_limit'; secondsLeft: number };
@@ -19,7 +17,6 @@ interface ChaosOverlayProps {
   onDismissCrash: () => void;
 }
 
-/** 极简 Chrome 单色“无响应文档”SVG 图标（非花哨 emoji，高拟真） */
 const ChromeSadPageIcon: React.FC = () => (
   <svg width="46" height="54" viewBox="0 0 46 54" fill="none" aria-hidden="true">
     <path
@@ -61,7 +58,6 @@ export const ChaosOverlay: React.FC<ChaosOverlayProps> = ({
   if (state.type === 'browser_hang') {
     return (
       <div className="chrome-hang-mask">
-        <div className="chrome-top-bar" />
         <div className="chrome-status-corner">{state.statusText}</div>
       </div>
     );
@@ -69,16 +65,14 @@ export const ChaosOverlay: React.FC<ChaosOverlayProps> = ({
 
   if (state.type === 'chrome_error') {
     const desc =
-      state.code === 'ERR_EMPTY_RESPONSE'
-        ? '未发送任何数据。'
-        : '连接已重置。';
+      state.code === 'ERR_EMPTY_RESPONSE' ? '未发送任何数据。' : '连接已重置。';
     return (
-      <div className="chaos-backdrop">
+      <div className="chrome-err-full">
         <div className="chrome-error-real">
           <ChromeSadPageIcon />
           <h2>该网页无法正常运作</h2>
           <p className="chrome-err-body">
-            <strong>i.sjtu.mock</strong> {desc}
+            <strong>i.sjtu.edu.cn</strong> {desc}
           </p>
           <p className="chrome-err-code">{state.code}</p>
           <div className="chrome-err-actions">
@@ -91,22 +85,17 @@ export const ChaosOverlay: React.FC<ChaosOverlayProps> = ({
               </button>
             )}
           </div>
-          {state.isStoryCrash && (
-            <div className="chrome-story-hint">
-              已尝试重新加载 {state.attempts}/{state.maxAttempts} 次（模拟真实 20:45 连续无响应）
-            </div>
-          )}
         </div>
       </div>
     );
   }
 
   return (
-    <div className="chaos-backdrop translucent">
+    <div className="zf-loading-mask" style={{ background: 'rgba(0,0,0,0.4)' }}>
       <div className="waf-box">
-        <div className="waf-title">429 Too Many Requests · 高频请求拦截</div>
+        <div className="waf-title">429 Too Many Requests</div>
         <div className="waf-body">
-          检测到你在 3 秒内连续发送超过 5 次请求，系统已触发临时限流保护（疑似高频脚本）。请等待冷却结束后再试：
+          请求过于频繁，已触发临时访问限制，请在冷却结束后再试。
         </div>
         <div className="waf-timer">{state.secondsLeft}s</div>
       </div>

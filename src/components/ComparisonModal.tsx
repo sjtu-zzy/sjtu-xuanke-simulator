@@ -72,19 +72,19 @@ export const ComparisonModal: React.FC<ComparisonModalProps> = ({
     <div className="modal-backdrop">
       <div className="modal-card wide" style={{ maxWidth: 860 }}>
         <div className="modal-hdr">
-          <div style={{ fontWeight: 700, fontSize: 16 }}>📣 {title}</div>
+          <div style={{ fontWeight: 700, fontSize: 15 }}>{title}</div>
         </div>
         <div className="modal-body">
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, marginBottom: 14 }}>
             <div>
               <div style={{ fontWeight: 700, marginBottom: 4, color: '#1b4f72' }}>
-                筛选前（提交 {beforeEnrollments.length} 门）
+                筛选前（{beforeEnrollments.length} 门）
               </div>
               <MiniGrid list={beforeEnrollments} cls="tt-cell-filled pending" />
             </div>
             <div>
               <div style={{ fontWeight: 700, marginBottom: 4, color: '#1e7e34' }}>
-                筛选后（留存 {afterEnrollments.length} 门）
+                筛选后（{afterEnrollments.length} 门）
               </div>
               <MiniGrid list={afterEnrollments} cls="tt-cell-filled" />
             </div>
@@ -93,10 +93,10 @@ export const ComparisonModal: React.FC<ComparisonModalProps> = ({
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
             <div style={{ background: '#f0faf2', border: '1px solid #c3e6cb', borderRadius: 4, padding: 10 }}>
               <div style={{ fontWeight: 700, color: '#1e7e34', marginBottom: 4 }}>
-                ✅ 本轮中签已锁定（{won.length} 门）
+                已选上（{won.length} 门）
               </div>
               {won.length === 0 ? (
-                <div style={{ fontSize: 12, color: '#6b7682' }}>本轮无新中签课程。</div>
+                <div style={{ fontSize: 12, color: '#6b7682' }}>无新增中签课程</div>
               ) : (
                 <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12.5 }}>
                   {won.map((w) => (
@@ -107,10 +107,10 @@ export const ComparisonModal: React.FC<ComparisonModalProps> = ({
             </div>
             <div style={{ background: '#fff5f5', border: '1px solid #f5c6cb', borderRadius: 4, padding: 10 }}>
               <div style={{ fontWeight: 700, color: '#c5221f', marginBottom: 4 }}>
-                ❌ 很遗憾落选（{lost.length} 门）
+                未选上（{lost.length} 门）
               </div>
               {lost.length === 0 ? (
-                <div style={{ fontSize: 12, color: '#6b7682' }}>欧皇附体！零落选！</div>
+                <div style={{ fontSize: 12, color: '#6b7682' }}>全部中签</div>
               ) : (
                 <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12.5 }}>
                   {lost.map((l) => (
@@ -122,7 +122,7 @@ export const ComparisonModal: React.FC<ComparisonModalProps> = ({
           </div>
         </div>
         <div className="modal-ftr">
-          <button type="button" className="btn-crimson" onClick={onContinue}>
+          <button type="button" className="btn-zf-query" onClick={onContinue}>
             {nextLabel}
           </button>
         </div>

@@ -6,11 +6,7 @@ export interface PrintCourseItem {
   enrollment: Enrollment;
 }
 
-function wrapTextLines(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  maxWidth: number
-): string[] {
+function wrapTextLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
   const lines: string[] = [];
   let cur = '';
   for (const ch of text) {
@@ -26,9 +22,6 @@ function wrapTextLines(
   return lines;
 }
 
-/**
- * 在浏览器端纯 Canvas 绘制仿正方教务黑白打印版个人课表，并触发 PNG 下载
- */
 export function exportTimetablePng(
   items: PrintCourseItem[],
   profile: StudentProfile,
@@ -44,16 +37,13 @@ export function exportTimetablePng(
   if (!ctx) return false;
   ctx.scale(dpr, dpr);
 
-  // White paper background
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, W, H);
 
-  // Outer margin
   const left = 36;
   const right = W - 36;
   const tableW = right - left;
 
-  // Header matching 正方打印课表
   ctx.fillStyle = '#111111';
   ctx.textBaseline = 'middle';
 
@@ -63,13 +53,12 @@ export function exportTimetablePng(
 
   ctx.font = 'bold 28px "SimSun", "Songti SC", "Microsoft YaHei", serif';
   ctx.textAlign = 'center';
-  ctx.fillText(`${profile.name || '交大同学'}课表`, W / 2, 34);
+  ctx.fillText(`${profile.name || '张三'}课表`, W / 2, 34);
 
   ctx.font = '14px "Microsoft YaHei", "PingFang SC", sans-serif';
   ctx.textAlign = 'right';
-  ctx.fillText(`学号：${profile.studentId || '526010910001'}`, right, 36);
+  ctx.fillText(`学号：${profile.studentId || '525010910001'}`, right, 36);
 
-  // Table geometry
   const top = 62;
   const hdrH = 34;
   const rowCount = 14;
@@ -80,16 +69,13 @@ export function exportTimetablePng(
   const colPeriodW = 52;
   const dayW = (tableW - colTimeW - colPeriodW) / 7;
 
-  // Header row background subtle
   ctx.fillStyle = '#f9f9f9';
   ctx.fillRect(left, top, tableW, hdrH);
 
-  // Borders
   ctx.strokeStyle = '#222222';
   ctx.lineWidth = 1.2;
   ctx.strokeRect(left, top, tableW, tableH);
 
-  // Header labels
   ctx.fillStyle = '#111111';
   ctx.font = 'bold 14px "SimSun", "Microsoft YaHei", serif';
   ctx.textAlign = 'center';
@@ -102,13 +88,11 @@ export function exportTimetablePng(
     ctx.fillText(name, cx, top + hdrH / 2);
   });
 
-  // Horizontal header line
   ctx.beginPath();
   ctx.moveTo(left, top + hdrH);
   ctx.lineTo(right, top + hdrH);
   ctx.stroke();
 
-  // Period bands
   const bands = [
     { label: '上午', start: 1, end: 4 },
     { label: '中午', start: 5, end: 5 },
@@ -116,7 +100,6 @@ export function exportTimetablePng(
     { label: '晚上', start: 11, end: 14 },
   ];
 
-  // Vertical lines
   const xPeriod = left + colTimeW;
   const xDaysStart = xPeriod + colPeriodW;
   ctx.lineWidth = 0.8;
@@ -132,7 +115,6 @@ export function exportTimetablePng(
   }
   ctx.stroke();
 
-  // Period horizontal lines & numbers
   for (let p = 1; p <= rowCount; p++) {
     const y = top + hdrH + (p - 1) * rowH;
     if (p > 1) {
@@ -148,7 +130,6 @@ export function exportTimetablePng(
     ctx.fillText(String(p), xPeriod + colPeriodW / 2, y + rowH / 2);
   }
 
-  // Band labels
   ctx.font = 'bold 16px "SimSun", "Microsoft YaHei", serif';
   for (const band of bands) {
     const y1 = top + hdrH + (band.start - 1) * rowH;
@@ -156,7 +137,6 @@ export function exportTimetablePng(
     ctx.fillText(band.label, left + colTimeW / 2, (y1 + y2) / 2);
   }
 
-  // Draw merged course blocks
   for (const item of items) {
     const sym = item.section.symbol ?? item.course.symbol ?? '◇';
     for (const slot of item.section.timeSlots) {
@@ -168,8 +148,6 @@ export function exportTimetablePng(
 
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(bx, by, bw, bh);
-
-      // Subtle inner border for readability when blocks span multiple periods
       ctx.strokeStyle = '#333333';
       ctx.lineWidth = 0.6;
       ctx.strokeRect(bx, by, bw, bh);
@@ -190,7 +168,7 @@ export function exportTimetablePng(
 
       ctx.font = '10.5px "Microsoft YaHei", sans-serif';
       ctx.fillStyle = '#222222';
-      const detail = `(${slot.start}-${slot.end}节)${slot.weeks}/校区:${item.section.campus}/场地:${item.section.location}/教师:${item.section.teacher}/教学班:${item.section.sectionCode}/学分:${item.course.credits}`;
+      const detail = `(${slot.start}-${slot.end}节)${slot.weeks}/校区:${item.section.campus}/场地:${item.section.location}/教师:${item.section.teacher}/教学班:${item.section.sectionCode}/课程标记:主修/学分:${item.course.credits}`;
       const detailLines = wrapTextLines(ctx, detail, maxW);
       for (const ln of detailLines) {
         if (cy + 12 > by + bh - 3) break;
@@ -200,20 +178,18 @@ export function exportTimetablePng(
     }
   }
 
-  // Footer legend matching 正方打印课表
   const fy = top + tableH + 26;
   ctx.fillStyle = '#222222';
   ctx.font = '12.5px "Microsoft YaHei", sans-serif';
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
-  ctx.fillText('○:实习  ★:上机  ☆:课程设计  ▲:其他  ◇:理论  ●:实验　（SJTU 抢课模拟器娱乐生成）', left, fy);
+  ctx.fillText('○:实习  ★:上机  ☆:课程设计  ▲:其他  ◇:理论  ●:实验', left, fy);
 
   const now = new Date();
   const dateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   ctx.textAlign = 'right';
   ctx.fillText(`打印时间：${dateStr}`, right, fy);
 
-  // Download trigger
   const link = document.createElement('a');
   link.download = `${profile.name || 'SJTU'}_课表_${dateStr}.png`;
   link.href = canvas.toDataURL('image/png');
