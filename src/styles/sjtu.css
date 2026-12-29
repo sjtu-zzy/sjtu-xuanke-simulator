@@ -1135,7 +1135,7 @@ select {
 
 .zf-drawer-panel {
   width: 320px;
-  max-height: 60vh;
+  max-height: min(60vh, calc(100vh - 220px));
   background: #fff;
   border: 1px solid #337ab7;
   border-right: none;

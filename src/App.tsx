@@ -364,6 +364,8 @@ export default function App() {
         setPhase('speedrun_live');
         setSpeedrunTimeLeft(90);
       } else {
+        setTabChaos({ type: 'none' });
+        setGhostSectionId(null);
         setStats((s) => ({ ...s, endTime: Date.now() }));
         setPhase('result');
       }
@@ -462,6 +464,7 @@ export default function App() {
     const failChance = isLiveGrab ? (lagLevel === 0 ? 0.06 : lagLevel === 1 ? 0.26 : 0.42) : 0;
 
     if (delay < 180 && failChance === 0) {
+      setTabChaos({ type: 'none' });
       action();
       return;
     }
@@ -977,14 +980,15 @@ export default function App() {
     nextTransition: string,
     hideFullAfter: boolean
   ) => {
-    const before = [...enrollments];
+    const currentEnrollments = enrollmentsRef.current;
+    const before = [...currentEnrollments];
     const after: Enrollment[] = [];
     const won: string[] = [];
     const lost: string[] = [];
     const newHidden = new Set(hiddenFullSections);
-    const updatedCounts = { ...enrolledCounts };
+    const updatedCounts = { ...enrolledCountsRef.current };
 
-    for (const e of enrollments) {
+    for (const e of currentEnrollments) {
       if (e.status === 'enrolled') {
         after.push(e);
         continue;
@@ -1046,9 +1050,15 @@ export default function App() {
   };
 
   const handleTaskbarAction = () => {
+    if (transitionText || lotteryModal) return;
     setToast(null);
     setSysToast(null);
+    setShowTimetableModal(false);
+    setDropTargetId(null);
+    setTabChaos({ type: 'none' });
+    setGhostSectionId(null);
     if (phase === 'story_haixuan') {
+      phaseGenRef.current += 1;
       runLottery(
         '海选筛选结果',
         'story_2045_crash',
@@ -1078,10 +1088,13 @@ export default function App() {
       } else {
         flashTransition('2026年12月29日  18:00', () => {
           setPhase('story_re_haixuan_1');
-          setActiveTab(loggedInTab === 'xuanke2' && hasSecondXuankeTab ? 'xuanke2' : 'xuanke');
+          setActiveTab(
+            loggedInTabRef.current === 'xuanke2' && hasSecondXuankeTab ? 'xuanke2' : 'xuanke'
+          );
         });
       }
     } else if (phase === 'story_re_haixuan_1') {
+      phaseGenRef.current += 1;
       runLottery(
         '第一次海选筛选结果',
         'story_re_haixuan_2',
@@ -1090,6 +1103,7 @@ export default function App() {
         true
       );
     } else if (phase === 'story_re_haixuan_2') {
+      phaseGenRef.current += 1;
       runLottery(
         '第二次海选筛选结果',
         'story_final_grab',
@@ -1179,6 +1193,13 @@ export default function App() {
   handleBrowserReloadRef.current = handleBrowserReload;
 
   const handleLogin = (target: 'xuanke' | 'xuanke2') => {
+    if (
+      chaos.type === 'rate_limit' ||
+      chaos.type === 'browser_hang' ||
+      chaos.type === 'ajax_loading'
+    ) {
+      return;
+    }
     const other: 'xuanke' | 'xuanke2' = target === 'xuanke' ? 'xuanke2' : 'xuanke';
     if (phase === 'story_2045_crash' && crashSeconds >= 5) {
       const gen = phaseGenRef.current;
@@ -1333,6 +1354,12 @@ export default function App() {
         onRestart={(m) => {
           phaseGenRef.current += 1;
           resetAct3State();
+          setTabChaos({ type: 'none' });
+          setToast(null);
+          setSysToast(null);
+          setLotteryModal(null);
+          setDropTargetId(null);
+          setShowTimetableModal(false);
           setMode(m);
           setPhase('start');
         }}
@@ -1465,6 +1492,10 @@ export default function App() {
         }}
         onCloseSecondXuankeTab={() => {
           setHasSecondXuankeTab(false);
+          if (chaosScope === 'xuanke2') {
+            crashReqGenRef.current += 1;
+            setTabChaos({ type: 'none' });
+          }
           if (loggedInTab === 'xuanke2') setLoggedInTab('none');
           if (activeTab === 'xuanke2') setActiveTab('xuanke');
         }}
@@ -1493,7 +1524,10 @@ export default function App() {
             override={jwcOverride}
             onChange={(next) => {
               setJwcOverride(next);
-              if (activeTab !== 'jwc') setActiveTab('jwc');
+              if (activeTab !== 'jwc') {
+                setActiveTab('jwc');
+                setJwcUnread(false);
+              }
             }}
             onClose={() => setDevToolsOpen(false)}
           />
@@ -1524,7 +1558,12 @@ export default function App() {
         onBackToStart={() => {
           phaseGenRef.current += 1;
           resetAct3State();
+          setTabChaos({ type: 'none' });
+          setToast(null);
           setSysToast(null);
+          setLotteryModal(null);
+          setDropTargetId(null);
+          setShowTimetableModal(false);
           setPhase('start');
         }}
         speedrunSecondsLeft={
@@ -1598,7 +1637,9 @@ export default function App() {
             setLotteryModal(null);
             const apply = () => {
               setPhase(nextPhase);
-              setActiveTab(loggedInTab === 'xuanke2' && hasSecondXuankeTab ? 'xuanke2' : 'xuanke');
+              setActiveTab(
+                loggedInTabRef.current === 'xuanke2' && hasSecondXuankeTab ? 'xuanke2' : 'xuanke'
+              );
               if (nextPhase === 'story_2045_crash') {
                 resetAct3State();
                 crashDeckRef.current = buildCrashDeck(true);

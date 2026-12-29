@@ -65,6 +65,9 @@ export const StartScreen: React.FC<StartScreenProps> = ({
                 type="text"
                 value={profile.name}
                 onChange={(e) => onProfileChange({ ...profile, name: e.target.value })}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') onStart();
+                }}
                 placeholder="如：张三"
               />
             </div>
@@ -74,6 +77,9 @@ export const StartScreen: React.FC<StartScreenProps> = ({
                 type="text"
                 value={profile.studentId}
                 onChange={(e) => onProfileChange({ ...profile, studentId: e.target.value })}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') onStart();
+                }}
                 placeholder="如：114514"
               />
             </div>

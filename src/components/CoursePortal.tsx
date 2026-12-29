@@ -117,11 +117,26 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
   const [activeTab, setActiveTab] = useState<PortalTab>('major');
   const [frozenClickingId, setFrozenClickingId] = useState<string | null>(null);
   const [tabRateAlert, setTabRateAlert] = useState<string | null>(null);
+  const [draftQuery, setDraftQuery] = useState('');
+  const [appliedQuery, setAppliedQuery] = useState('');
+  const [genEdFilter, setGenEdFilter] = useState<'all' | GenEdModule>('all');
+  const [dayFilter, setDayFilter] = useState<'all' | number>('all');
+  const [availFilter, setAvailFilter] = useState<'all' | 'has' | 'none'>('all');
+  const [conflictFilter, setConflictFilter] = useState<'all' | 'no'>('all');
+  const [langFilter, setLangFilter] = useState<'all' | 'zh' | 'other'>('all');
+  const [expandedCourseId, setExpandedCourseId] = useState<string | null>(null);
   const tabSwitchTimesRef = useRef<number[]>([]);
 
+  const selectedSectionIds = useMemo(
+    () => new Set(enrollments.map((e) => e.sectionId)),
+    [enrollments]
+  );
+
   useEffect(() => {
-    setFrozenClickingId(null);
-  }, [phase, crashPortalMode, portalFrozen]);
+    if (!isBusy && !portalFrozen) {
+      setFrozenClickingId(null);
+    }
+  }, [isBusy, portalFrozen, phase, crashPortalMode]);
 
   useEffect(() => {
     if (!tabRateAlert) return;
@@ -160,31 +175,21 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
       phase === 'story_2045_crash' &&
       (crashPortalMode === 'frozen_portal' || crashPortalMode === 'raw_html_broken')
     ) {
-      const firstMatch = courses.find((c) => c.category === activeTab);
+      const firstMatch = courses.find(
+        (c) =>
+          c.category === activeTab &&
+          c.sections.some((s) => !hiddenFullSections.has(s.id) || selectedSectionIds.has(s.id))
+      );
       setExpandedCourseId(firstMatch?.id ?? null);
     } else {
       setExpandedCourseId(null);
     }
   }, [phase, crashPortalMode, courses]);
 
-  const [draftQuery, setDraftQuery] = useState('');
-  const [appliedQuery, setAppliedQuery] = useState('');
-  const [genEdFilter, setGenEdFilter] = useState<'all' | GenEdModule>('all');
-  const [dayFilter, setDayFilter] = useState<'all' | number>('all');
-  const [availFilter, setAvailFilter] = useState<'all' | 'has' | 'none'>('all');
-  const [conflictFilter, setConflictFilter] = useState<'all' | 'no'>('all');
-  const [langFilter, setLangFilter] = useState<'all' | 'zh' | 'other'>('all');
-  const [expandedCourseId, setExpandedCourseId] = useState<string | null>(null);
-
   const isLotteryRound =
     phase === 'story_haixuan' || phase === 'story_re_haixuan_1' || phase === 'story_re_haixuan_2';
   const canDropEnrolled = phase === 'story_final_grab' || phase === 'speedrun_live';
   const roundMeta = ROUND_INFO[phase] ?? ROUND_INFO.story_haixuan;
-
-  const selectedSectionIds = useMemo(
-    () => new Set(enrollments.map((e) => e.sectionId)),
-    [enrollments]
-  );
 
   const selectedSections = useMemo(() => {
     const out: { courseId: string; section: Section }[] = [];
