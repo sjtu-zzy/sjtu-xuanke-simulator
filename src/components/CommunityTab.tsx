@@ -114,7 +114,9 @@ export const CommunityTab: React.FC<CommunityTabProps> = ({ courses }) => {
               </div>
             </div>
 
-            <div style={{ fontWeight: 700, marginTop: 14, marginBottom: 4 }}>同学点评</div>
+            <div style={{ fontWeight: 700, marginTop: 14, marginBottom: 4 }}>
+              同学点评（精选 {selected.section.review.comments.length} 条）
+            </div>
             {selected.section.review.comments.map((c, idx) => (
               <div key={idx} className="review-comment">
                 <div style={{ display: 'flex', justifyContent: 'space-between', color: '#5c6773', marginBottom: 4 }}>
