@@ -11,7 +11,12 @@ import { SelectedDrawer } from './SelectedDrawer';
 
 type PortalTab = 'major' | 'ethnic' | 'intl' | 'pe' | 'gened' | 'public';
 
-export type CrashPortalMode = 'not_open' | 'frozen_portal' | 'blank_loading' | 'stale_empty';
+export type CrashPortalMode =
+  | 'not_open'
+  | 'frozen_portal'
+  | 'raw_html_broken'
+  | 'blank_loading'
+  | 'stale_empty';
 
 interface CoursePortalProps {
   courses: Course[];
@@ -23,7 +28,12 @@ interface CoursePortalProps {
   toast: { type: 'info' | 'success' | 'error'; text: string } | null;
   crashPortalMode?: CrashPortalMode;
   portalFrozen?: boolean;
-  onCrashPortalInteract?: (action: 'select' | 'tab' | 'filter' | 'expand') => void;
+  ghostSectionId?: string | null;
+  isBusy?: boolean;
+  onCrashPortalInteract?: (
+    action: 'select' | 'tab' | 'filter' | 'expand',
+    sectionId?: string
+  ) => void;
   onSelect: (course: Course, section: Section) => void;
   onRequestDrop: (sectionId: string) => void;
   onOpenTimetableModal: () => void;
@@ -94,6 +104,8 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
   toast,
   crashPortalMode = 'not_open',
   portalFrozen = false,
+  ghostSectionId = null,
+  isBusy = false,
   onCrashPortalInteract,
   onSelect,
   onRequestDrop,
@@ -116,13 +128,23 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
   }, [isRepair, activeTab]);
 
   useEffect(() => {
+    setDraftQuery('');
+    setAppliedQuery('');
+    setGenEdFilter('all');
+    setDayFilter('all');
+    setAvailFilter('all');
+    setConflictFilter('all');
+    setLangFilter('all');
     if (phase === 'story_re_haixuan_1') {
       setActiveTab('major');
     }
   }, [phase]);
 
   useEffect(() => {
-    if (phase === 'story_2045_crash' && crashPortalMode === 'frozen_portal') {
+    if (
+      phase === 'story_2045_crash' &&
+      (crashPortalMode === 'frozen_portal' || crashPortalMode === 'raw_html_broken')
+    ) {
       const firstMatch = courses.find((c) => c.category === activeTab);
       setExpandedCourseId(firstMatch?.id ?? null);
     } else {
@@ -279,7 +301,11 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
   }
 
   return (
-    <div className={`zf-page ${portalFrozen ? 'zf-portal-frozen' : ''}`}>
+    <div
+      className={`zf-page ${portalFrozen ? 'zf-portal-frozen' : ''} ${
+        isCrashPhase && crashPortalMode === 'raw_html_broken' ? 'zf-raw-html' : ''
+      }`}
+    >
       {/* 纯净交大红顶栏：仅保留原版文字与用户名 */}
       <div className="zf-red-hdr">
         <div className="zf-red-hdr-left">
@@ -519,12 +545,18 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
                             enrolledCounts[section.id] ?? section.initialEnrolled;
                           const isFull = enrolledNum >= section.capacity;
                           const enrollment = enrollments.find((e) => e.sectionId === section.id);
-                          const conflict = !enrollment && checkConflict(course.id, section);
+                          const isGhost = !!ghostSectionId && ghostSectionId === section.id;
+                          const isEffectivelyPicked = !!enrollment || isGhost;
+                          const conflict = !isEffectivelyPicked && checkConflict(course.id, section);
                           const sameCoursePicked =
-                            !enrollment && enrollments.some((e) => e.courseId === course.id);
+                            !isEffectivelyPicked &&
+                            enrollments.some((e) => e.courseId === course.id);
 
                           return (
-                            <tr key={section.id} className={enrollment ? 'zf-row-picked' : ''}>
+                            <tr
+                              key={section.id}
+                              className={isEffectivelyPicked ? 'zf-row-picked' : ''}
+                            >
                               <td className="zf-link-cell">{section.sectionCode}</td>
                               <td>
                                 <div className="zf-teacher-name">【{section.teacher}】</div>
@@ -556,6 +588,10 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
                                   <button type="button" className="zf-op-btn" disabled>
                                     选课
                                   </button>
+                                ) : isGhost ? (
+                                  <button type="button" className="zf-op-btn locked" disabled>
+                                    已选
+                                  </button>
                                 ) : enrollment ? (
                                   enrollment.status === 'enrolled' && !canDropEnrolled ? (
                                     <button type="button" className="zf-op-btn locked" disabled>
@@ -582,11 +618,12 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
                                     }
                                     onClick={() => {
                                       if (isCrashPhase) {
-                                        if (portalFrozen) return;
+                                        if (portalFrozen || isBusy) return;
                                         setFrozenClickingId(section.id);
-                                        onCrashPortalInteract?.('select');
+                                        onCrashPortalInteract?.('select', section.id);
                                         return;
                                       }
+                                      if (isBusy) return;
                                       onSelect(course, section);
                                     }}
                                   >

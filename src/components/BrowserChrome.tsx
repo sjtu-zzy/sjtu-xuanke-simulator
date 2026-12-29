@@ -16,8 +16,10 @@ interface BrowserChromeProps {
   onOpenSecondXuankeTab: () => void;
   onCloseSecondXuankeTab: () => void;
   onReload: () => void;
+  onStopLoad?: () => void;
   onToggleDevTools: () => void;
   children: React.ReactNode;
+  overlay?: React.ReactNode;
   devTools?: React.ReactNode;
 }
 
@@ -36,8 +38,10 @@ export const BrowserChrome: React.FC<BrowserChromeProps> = ({
   onOpenSecondXuankeTab,
   onCloseSecondXuankeTab,
   onReload,
+  onStopLoad,
   onToggleDevTools,
   children,
+  overlay,
   devTools,
 }) => {
   return (
@@ -119,9 +123,9 @@ export const BrowserChrome: React.FC<BrowserChromeProps> = ({
           <button
             type="button"
             className={`chrome-icon-btn ${highlightReload && !isLoading ? 'pulse-reload' : ''}`}
-            onClick={onReload}
-            title="重新加载"
-            aria-label="重新加载"
+            onClick={isLoading ? onStopLoad ?? onReload : onReload}
+            title={isLoading ? '停止加载' : '重新加载'}
+            aria-label={isLoading ? '停止加载' : '重新加载'}
           >
             {isLoading ? '×' : '↻'}
           </button>
@@ -147,7 +151,10 @@ export const BrowserChrome: React.FC<BrowserChromeProps> = ({
       {isLoading && <div className="chrome-load-line" />}
 
       <div className="browser-content-wrap">
-        <div className="browser-viewport">{children}</div>
+        <div className="browser-viewport-host">
+          <div className="browser-viewport">{children}</div>
+          {overlay}
+        </div>
         {devToolsOpen && devTools}
       </div>
     </div>

@@ -4,23 +4,32 @@ export type ChaosState =
   | { type: 'none' }
   | { type: 'ajax_loading'; message: string }
   | { type: 'browser_hang'; statusText: string }
+  | { type: 'white_screen'; statusText?: string; isStoryCrash: boolean }
   | {
       type: 'chrome_error';
-      code: 'ERR_EMPTY_RESPONSE' | 'ERR_CONNECTION_RESET' | 'ERR_TIMED_OUT';
+      code:
+        | 'ERR_EMPTY_RESPONSE'
+        | 'ERR_CONNECTION_RESET'
+        | 'ERR_TIMED_OUT'
+        | 'ERR_CONNECTION_REFUSED';
       isStoryCrash: boolean;
     }
   | {
       type: 'gateway_error';
-      status: 502 | 503 | 504;
+      status: 500 | 502 | 503 | 504;
       title: string;
+      variant?: 'nginx' | 'tomcat';
       isStoryCrash: boolean;
     }
+  | { type: 'unresponsive_dialog'; isStoryCrash: boolean }
   | { type: 'rate_limit'; secondsLeft: number };
 
 interface ChaosOverlayProps {
   state: ChaosState;
   onRetryCrash: () => void;
   onDismissCrash: () => void;
+  onWaitUnresponsive?: () => void;
+  onKillUnresponsive?: () => void;
 }
 
 const ChromeSadPageIcon: React.FC = () => (
@@ -47,6 +56,8 @@ export const ChaosOverlay: React.FC<ChaosOverlayProps> = ({
   state,
   onRetryCrash,
   onDismissCrash,
+  onWaitUnresponsive,
+  onKillUnresponsive,
 }) => {
   if (state.type === 'none') return null;
 
@@ -69,7 +80,81 @@ export const ChaosOverlay: React.FC<ChaosOverlayProps> = ({
     );
   }
 
+  if (state.type === 'white_screen') {
+    return (
+      <div className="white-screen-mask">
+        {state.statusText && <div className="chrome-status-corner">{state.statusText}</div>}
+      </div>
+    );
+  }
+
+  if (state.type === 'unresponsive_dialog') {
+    return (
+      <div className="chrome-unresp-backdrop">
+        <div className="chrome-unresp-dialog" role="alertdialog" aria-labelledby="unresp-title">
+          <div id="unresp-title" className="chrome-unresp-title">
+            页面无响应
+          </div>
+          <p className="chrome-unresp-desc">您可以等待此页面恢复响应，或将其退出。</p>
+          <div className="chrome-unresp-list">
+            <span className="chrome-favicon sjtu">S</span>
+            <span>自主选课 — i.sjtu.edu.cn</span>
+          </div>
+          <div className="chrome-unresp-actions">
+            <button
+              type="button"
+              className="chrome-btn-back"
+              onClick={onKillUnresponsive ?? onDismissCrash}
+            >
+              退出网页
+            </button>
+            <button
+              type="button"
+              className="chrome-btn-reload"
+              onClick={onWaitUnresponsive ?? onDismissCrash}
+            >
+              等待
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (state.type === 'gateway_error') {
+    if (state.variant === 'tomcat') {
+      return (
+        <div className="tomcat-err-page">
+          <h1>
+            HTTP Status {state.status} – {state.title}
+          </h1>
+          <hr className="tomcat-hr" />
+          <p>
+            <b>Type</b> Exception Report
+          </p>
+          <p>
+            <b>Message</b> java.sql.SQLTransientConnectionException: HikariPool-1 - Connection is
+            not available, request timed out after 30000ms.
+          </p>
+          <p>
+            <b>Description</b> The server encountered an unexpected condition that prevented it from
+            fulfilling the request.
+          </p>
+          <p>
+            <b>Exception</b>
+          </p>
+          <pre className="tomcat-pre">
+{`org.springframework.jdbc.CannotGetJdbcConnectionException: Failed to obtain JDBC Connection; nested exception is java.sql.SQLTransientConnectionException: HikariPool-1 - Connection is not available
+    at com.zfsoft.jwglxt.xsxk.service.ZzxkService.queryCourseList(ZzxkService.java:418)
+    at com.zfsoft.jwglxt.xsxk.controller.ZzxkController.cxZzxkYzbDisplay(ZzxkController.java:162)
+    at sun.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+    at org.apache.catalina.core.StandardWrapperValve.invoke(StandardWrapperValve.java:197)`}
+          </pre>
+          <hr className="tomcat-hr" />
+          <h3>Apache Tomcat/9.0</h3>
+        </div>
+      );
+    }
     return (
       <div className="nginx-err-page">
         <h1>
@@ -87,6 +172,8 @@ export const ChaosOverlay: React.FC<ChaosOverlayProps> = ({
         ? '未发送任何数据。'
         : state.code === 'ERR_CONNECTION_RESET'
         ? '连接已重置。'
+        : state.code === 'ERR_CONNECTION_REFUSED'
+        ? '拒绝了我们的连接请求。'
         : '响应时间过长。';
     return (
       <div className="chrome-err-full">

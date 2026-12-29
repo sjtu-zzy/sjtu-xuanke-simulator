@@ -423,6 +423,14 @@ select {
   position: relative;
 }
 
+.browser-viewport-host {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 .browser-viewport {
   flex: 1;
   min-height: 0;
@@ -2023,4 +2031,185 @@ select {
   50% {
     box-shadow: 0 0 0 4px rgba(26, 115, 232, 0.7);
   }
+}
+
+/* Blank white screen hang */
+.white-screen-mask {
+  position: absolute;
+  inset: 0;
+  background: #fff;
+  z-index: 235;
+  cursor: progress;
+}
+
+/* Apache Tomcat 500 error page */
+.tomcat-err-page {
+  position: absolute;
+  inset: 0;
+  background: #fff;
+  color: #000;
+  z-index: 240;
+  padding: 18px 24px;
+  overflow: auto;
+  font-family: Tahoma, Arial, sans-serif;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.tomcat-err-page h1 {
+  margin: 0 0 10px;
+  padding: 6px 10px;
+  background: #525d76;
+  color: #fff;
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.tomcat-err-page h3 {
+  margin: 8px 0 0;
+  padding: 4px 10px;
+  background: #525d76;
+  color: #fff;
+  font-size: 14px;
+}
+
+.tomcat-hr {
+  border: none;
+  border-top: 1px solid #525d76;
+  margin: 10px 0;
+}
+
+.tomcat-pre {
+  background: #f6f8fa;
+  border: 1px solid #d0d7de;
+  padding: 10px 12px;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 11.5px;
+  overflow-x: auto;
+  margin: 6px 0 10px;
+  color: #24292f;
+}
+
+/* Chrome "页面无响应" dialog */
+.chrome-unresp-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.28);
+  z-index: 245;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 72px;
+}
+
+.chrome-unresp-dialog {
+  width: 380px;
+  max-width: calc(100% - 32px);
+  background: #fff;
+  border-radius: 10px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.28);
+  padding: 20px 22px 18px;
+  color: #202124;
+}
+
+.chrome-unresp-title {
+  font-size: 16px;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+
+.chrome-unresp-desc {
+  font-size: 13px;
+  color: #5f6368;
+  margin: 0 0 14px;
+  line-height: 1.5;
+}
+
+.chrome-unresp-list {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid #dadce0;
+  border-radius: 6px;
+  font-size: 12.5px;
+  margin-bottom: 18px;
+}
+
+.chrome-unresp-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* Broken CSS / raw unstyled HTML simulation */
+.zf-page.zf-raw-html,
+.zf-page.zf-raw-html * {
+  font-family: "SimSun", "Times New Roman", serif !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+
+.zf-page.zf-raw-html {
+  background: #fff !important;
+  color: #000 !important;
+  padding: 4px !important;
+}
+
+.zf-page.zf-raw-html .zf-red-hdr,
+.zf-page.zf-raw-html .zf-info-bar,
+.zf-page.zf-raw-html .zf-filter-box,
+.zf-page.zf-raw-html .zf-course-hdr,
+.zf-page.zf-raw-html .zf-drawer-tab,
+.zf-page.zf-raw-html .zf-drawer-panel {
+  background: transparent !important;
+  color: #000 !important;
+  border: 1px solid #000 !important;
+  padding: 2px 4px !important;
+  height: auto !important;
+  display: block !important;
+}
+
+.zf-page.zf-raw-html .zf-tabs {
+  display: block !important;
+  border: none !important;
+}
+
+.zf-page.zf-raw-html .zf-tab,
+.zf-page.zf-raw-html .zf-tag-opt,
+.zf-page.zf-raw-html .zf-op-btn,
+.zf-page.zf-raw-html .btn-zf-query,
+.zf-page.zf-raw-html .btn-zf-reset {
+  background: transparent !important;
+  border: none !important;
+  color: #0000ee !important;
+  text-decoration: underline !important;
+  padding: 1px 4px !important;
+  display: inline !important;
+  font-size: 13px !important;
+}
+
+.zf-page.zf-raw-html .zf-real-table,
+.zf-page.zf-raw-html .zf-real-table th,
+.zf-page.zf-raw-html .zf-real-table td {
+  border: 1px solid #888 !important;
+  padding: 2px !important;
+  background: #fff !important;
+  color: #000 !important;
+}
+
+.zf-page.zf-raw-html .zf-content {
+  max-width: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+.zf-page.zf-raw-html .zf-float-drawer {
+  position: static !important;
+  margin-top: 8px !important;
+  display: block !important;
+}
+
+.zf-page.zf-raw-html .zf-drawer-tab {
+  writing-mode: horizontal-tb !important;
 }

@@ -37,8 +37,11 @@ const URL_MAP: Record<string, string> = {
 
 type CrashOutcome =
   | 'frozen_portal'
+  | 'raw_html_broken'
   | 'session_dropped'
+  | 'white_screen'
   | 'blank_loading'
+  | 'gateway_500'
   | 'gateway_502'
   | 'gateway_504'
   | 'chrome_empty'
@@ -60,8 +63,11 @@ const rollNoticeTargetSec = () => 5 + 75 + Math.floor(Math.random() * 41);
 const buildCrashDeck = (guaranteeEarlyVaried = false): CrashOutcome[] => {
   const all: CrashOutcome[] = [
     'frozen_portal',
+    'raw_html_broken',
     'session_dropped',
+    'white_screen',
     'blank_loading',
+    'gateway_500',
     'gateway_502',
     'gateway_504',
     'chrome_empty',
@@ -74,6 +80,7 @@ const buildCrashDeck = (guaranteeEarlyVaried = false): CrashOutcome[] => {
   }
   const restPool = shuffle<CrashOutcome>([
     'blank_loading',
+    'gateway_500',
     'gateway_502',
     'gateway_504',
     'chrome_empty',
@@ -81,7 +88,12 @@ const buildCrashDeck = (guaranteeEarlyVaried = false): CrashOutcome[] => {
     'chrome_timeout',
     'stale_empty',
   ]);
-  const early = shuffle<CrashOutcome>(['frozen_portal', 'session_dropped', restPool.pop()!]);
+  const early = shuffle<CrashOutcome>([
+    'frozen_portal',
+    'session_dropped',
+    'raw_html_broken',
+    'white_screen',
+  ]);
   return [...early, ...restPool];
 };
 
@@ -155,8 +167,10 @@ export default function App() {
   );
   const [sysToast, setSysToast] = useState<{ title: string; body: string } | null>(null);
   const [chaos, setChaos] = useState<ChaosState>({ type: 'none' });
+  const [chaosScope, setChaosScope] = useState<'all' | 'xuanke' | 'xuanke2'>('all');
   const [crashPortalMode, setCrashPortalMode] = useState<CrashPortalMode>('not_open');
   const [portalFrozen, setPortalFrozen] = useState(false);
+  const [ghostSectionId, setGhostSectionId] = useState<string | null>(null);
   const [sessionDroppedTabs, setSessionDroppedTabs] = useState<{ xuanke: boolean; xuanke2: boolean }>({
     xuanke: false,
     xuanke2: false,
@@ -200,12 +214,29 @@ export default function App() {
     return crashDeckRef.current.shift()!;
   }, []);
 
+  const setTabChaos = useCallback(
+    (next: ChaosState, scope?: 'all' | 'xuanke' | 'xuanke2') => {
+      setChaos(next);
+      if (next.type === 'none') {
+        setChaosScope('all');
+      } else if (next.type === 'rate_limit') {
+        setChaosScope('all');
+      } else if (scope) {
+        setChaosScope(scope);
+      } else {
+        setChaosScope(activeTabRef.current === 'xuanke2' ? 'xuanke2' : 'xuanke');
+      }
+    },
+    []
+  );
+
   const resetAct3State = useCallback(() => {
     crashReqGenRef.current += 1;
     crashDeckRef.current = [];
     crashNoticeTargetSecRef.current = rollNoticeTargetSec();
     setCrashPortalMode('not_open');
     setPortalFrozen(false);
+    setGhostSectionId(null);
     setSessionDroppedTabs({ xuanke: false, xuanke2: false });
     setLoginError(null);
     setCrashSeconds(0);
@@ -278,7 +309,7 @@ export default function App() {
     setStats(createEmptyStats());
     setToast(null);
     setSysToast(null);
-    setChaos({ type: 'none' });
+    setTabChaos({ type: 'none' });
     resetAct3State();
     setAdjustNoticePublished(false);
     setLotteryModal(null);
@@ -399,56 +430,89 @@ export default function App() {
     if (clickTimesRef.current.length > 5) {
       clickTimesRef.current = [];
       setStats((s) => ({ ...s, rateLimitCount: s.rateLimitCount + 1 }));
-      setChaos({ type: 'rate_limit', secondsLeft: 5 });
+      setTabChaos({ type: 'rate_limit', secondsLeft: 5 }, 'all');
       return true;
     }
     return false;
   };
 
   const withRealisticAjax = (message: string, action: () => void, isLiveGrab = false) => {
+    if (
+      chaos.type === 'ajax_loading' ||
+      chaos.type === 'browser_hang' ||
+      chaos.type === 'rate_limit'
+    ) {
+      return;
+    }
     const jitter = () => {
       if (isLiveGrab) {
-        if (lagLevel === 0) return 240 + Math.random() * 280;
+        if (lagLevel === 0) return 300 + Math.random() * 400;
         if (lagLevel === 1) {
-          return Math.random() < 0.38 ? 2400 + Math.random() * 1800 : 750 + Math.random() * 750;
+          return Math.random() < 0.45 ? 3200 + Math.random() * 3300 : 1000 + Math.random() * 1200;
         }
-        return Math.random() < 0.5 ? 3400 + Math.random() * 2600 : 1400 + Math.random() * 1200;
+        return Math.random() < 0.6 ? 5000 + Math.random() * 5500 : 2000 + Math.random() * 2000;
       }
-      if (lagLevel === 0) return 90 + Math.random() * 110;
+      if (lagLevel === 0) return 80 + Math.random() * 100;
       if (lagLevel === 1) {
         return Math.random() < 0.2 ? 900 + Math.random() * 600 : 220 + Math.random() * 260;
       }
-      return Math.random() < 0.35 ? 1800 + Math.random() * 1200 : 550 + Math.random() * 450;
+      return Math.random() < 0.45 ? 2600 + Math.random() * 2600 : 1100 + Math.random() * 1100;
     };
     const delay = jitter();
-    const failChance = isLiveGrab ? (lagLevel === 0 ? 0.04 : lagLevel === 1 ? 0.16 : 0.3) : 0;
+    const failChance = isLiveGrab ? (lagLevel === 0 ? 0.06 : lagLevel === 1 ? 0.26 : 0.42) : 0;
 
     if (delay < 180 && failChance === 0) {
       action();
       return;
     }
     const gen = phaseGenRef.current;
-    setChaos({ type: 'ajax_loading', message });
+    const scopeTab: 'xuanke' | 'xuanke2' = activeTabRef.current === 'xuanke2' ? 'xuanke2' : 'xuanke';
+    setTabChaos({ type: 'ajax_loading', message }, scopeTab);
     window.setTimeout(() => {
       if (phaseGenRef.current !== gen) return;
       if (isLiveGrab && Math.random() < failChance) {
         setStats((s) => ({ ...s, crashCount: s.crashCount + 1 }));
-        if (Math.random() < 0.55) {
-          setChaos({ type: 'none' });
+        const r = Math.random();
+        if (r < 0.45) {
+          setTabChaos({ type: 'none' });
           setToast({
             type: 'error',
-            text: Math.random() < 0.5 ? '选课失败：系统繁忙，请稍后再试' : 'HTTP 502 Bad Gateway',
+            text: Math.random() < 0.5 ? '选课失败：系统繁忙，请稍后再试' : '选课失败：服务器响应超时 (504)',
           });
+        } else if (r < 0.65) {
+          setTabChaos(
+            {
+              type: 'gateway_error',
+              status: Math.random() < 0.5 ? 502 : 504,
+              title: Math.random() < 0.5 ? 'Bad Gateway' : 'Gateway Time-out',
+              isStoryCrash: false,
+            },
+            scopeTab
+          );
+        } else if (r < 0.8) {
+          setTabChaos(
+            {
+              type: 'gateway_error',
+              status: 500,
+              title: 'Internal Server Error',
+              variant: 'tomcat',
+              isStoryCrash: false,
+            },
+            scopeTab
+          );
         } else {
-          setChaos({
-            type: 'chrome_error',
-            code: Math.random() < 0.7 ? 'ERR_EMPTY_RESPONSE' : 'ERR_CONNECTION_RESET',
-            isStoryCrash: false,
-          });
+          setTabChaos(
+            {
+              type: 'chrome_error',
+              code: Math.random() < 0.65 ? 'ERR_EMPTY_RESPONSE' : 'ERR_CONNECTION_RESET',
+              isStoryCrash: false,
+            },
+            scopeTab
+          );
         }
         return;
       }
-      setChaos({ type: 'none' });
+      setTabChaos({ type: 'none' });
       action();
     }, delay);
   };
@@ -463,105 +527,251 @@ export default function App() {
       '正在传输数据...',
     ];
     setPortalFrozen(false);
+    setGhostSectionId(null);
     setToast(null);
     setLoginError(null);
     setStats((s) => ({ ...s, crashCount: s.crashCount + 1 }));
-    setChaos({
-      type: 'browser_hang',
-      statusText: statuses[Math.floor(Math.random() * statuses.length)],
-    });
+    setTabChaos(
+      {
+        type: 'browser_hang',
+        statusText: statuses[Math.floor(Math.random() * statuses.length)],
+      },
+      targetTab
+    );
 
-    const delay = 3500 + Math.random() * 3000;
+    const delay = 5500 + Math.random() * 8500;
+    if (delay > 7000) {
+      window.setTimeout(() => {
+        if (phaseGenRef.current !== gen || crashReqGenRef.current !== reqGen) return;
+        setTabChaos(
+          { type: 'browser_hang', statusText: '正在等待 i.sjtu.edu.cn 的响应...' },
+          targetTab
+        );
+      }, 4500);
+    }
+
     window.setTimeout(() => {
       if (phaseGenRef.current !== gen || crashReqGenRef.current !== reqGen) return;
       if (crashNoticePublished && Math.random() < 0.5) {
-        setChaos({ type: 'none' });
+        setTabChaos({ type: 'none' });
         setCrashPortalMode('not_open');
         return;
       }
       const outcome = drawCrashOutcome();
       switch (outcome) {
         case 'frozen_portal':
-          setChaos({ type: 'none' });
+          setTabChaos({ type: 'none' });
           setCrashPortalMode('frozen_portal');
           setPortalFrozen(false);
           break;
+        case 'raw_html_broken':
+          setTabChaos({ type: 'none' });
+          setCrashPortalMode('raw_html_broken');
+          setPortalFrozen(false);
+          break;
+        case 'white_screen': {
+          setTabChaos(
+            {
+              type: 'white_screen',
+              statusText: '正在等待 i.sjtu.edu.cn 的响应...',
+              isStoryCrash: true,
+            },
+            targetTab
+          );
+          const extra = 5000 + Math.random() * 5000;
+          window.setTimeout(() => {
+            if (phaseGenRef.current !== gen || crashReqGenRef.current !== reqGen) return;
+            if (Math.random() < 0.5) {
+              setTabChaos(
+                { type: 'chrome_error', code: 'ERR_TIMED_OUT', isStoryCrash: true },
+                targetTab
+              );
+            } else {
+              setTabChaos(
+                {
+                  type: 'gateway_error',
+                  status: 504,
+                  title: 'Gateway Time-out',
+                  isStoryCrash: true,
+                },
+                targetTab
+              );
+            }
+          }, extra);
+          break;
+        }
         case 'blank_loading':
-          setChaos({ type: 'none' });
+          setTabChaos({ type: 'none' });
           setCrashPortalMode('blank_loading');
           setPortalFrozen(false);
           break;
         case 'stale_empty':
-          setChaos({ type: 'none' });
+          setTabChaos({ type: 'none' });
           setCrashPortalMode('stale_empty');
           setPortalFrozen(false);
           break;
         case 'session_dropped':
-          setChaos({ type: 'none' });
+          setTabChaos({ type: 'none' });
           setCrashPortalMode('not_open');
           setLoggedInTab('none');
           setSessionDroppedTabs((p) => ({ ...p, [targetTab]: true }));
           setKickedTabs((p) => ({ ...p, [targetTab]: false }));
           break;
+        case 'gateway_500':
+          setTabChaos(
+            {
+              type: 'gateway_error',
+              status: 500,
+              title: 'Internal Server Error',
+              variant: 'tomcat',
+              isStoryCrash: true,
+            },
+            targetTab
+          );
+          break;
         case 'gateway_502':
-          setChaos({ type: 'gateway_error', status: 502, title: 'Bad Gateway', isStoryCrash: true });
+          setTabChaos(
+            { type: 'gateway_error', status: 502, title: 'Bad Gateway', isStoryCrash: true },
+            targetTab
+          );
           break;
         case 'gateway_504':
-          setChaos({
-            type: 'gateway_error',
-            status: 504,
-            title: 'Gateway Time-out',
-            isStoryCrash: true,
-          });
+          setTabChaos(
+            {
+              type: 'gateway_error',
+              status: 504,
+              title: 'Gateway Time-out',
+              isStoryCrash: true,
+            },
+            targetTab
+          );
           break;
         case 'chrome_empty':
-          setChaos({ type: 'chrome_error', code: 'ERR_EMPTY_RESPONSE', isStoryCrash: true });
+          setTabChaos(
+            { type: 'chrome_error', code: 'ERR_EMPTY_RESPONSE', isStoryCrash: true },
+            targetTab
+          );
           break;
         case 'chrome_reset':
-          setChaos({ type: 'chrome_error', code: 'ERR_CONNECTION_RESET', isStoryCrash: true });
+          setTabChaos(
+            { type: 'chrome_error', code: 'ERR_CONNECTION_RESET', isStoryCrash: true },
+            targetTab
+          );
           break;
         case 'chrome_timeout':
-          setChaos({ type: 'chrome_error', code: 'ERR_TIMED_OUT', isStoryCrash: true });
+          setTabChaos(
+            { type: 'chrome_error', code: 'ERR_TIMED_OUT', isStoryCrash: true },
+            targetTab
+          );
           break;
       }
     }, delay);
   };
 
-  const handleCrashPortalInteract = (action: 'select' | 'tab' | 'filter' | 'expand') => {
-    if (chaos.type === 'rate_limit') return;
+  const handleWaitUnresponsive = () => {
+    const gen = phaseGenRef.current;
+    const reqGen = ++crashReqGenRef.current;
+    const targetTab: 'xuanke' | 'xuanke2' = activeTabRef.current === 'xuanke2' ? 'xuanke2' : 'xuanke';
+    setTabChaos({ type: 'none' });
+    setPortalFrozen(true);
+    window.setTimeout(() => {
+      if (phaseGenRef.current !== gen || crashReqGenRef.current !== reqGen) return;
+      if (Math.random() < 0.5) {
+        setTabChaos({ type: 'unresponsive_dialog', isStoryCrash: true }, targetTab);
+      } else {
+        setPortalFrozen(false);
+        setStats((s) => ({ ...s, crashCount: s.crashCount + 1 }));
+        setTabChaos(
+          { type: 'chrome_error', code: 'ERR_TIMED_OUT', isStoryCrash: true },
+          targetTab
+        );
+      }
+    }, 5500);
+  };
+
+  const handleKillUnresponsive = () => {
+    crashReqGenRef.current += 1;
+    const targetTab: 'xuanke' | 'xuanke2' = activeTabRef.current === 'xuanke2' ? 'xuanke2' : 'xuanke';
+    setPortalFrozen(false);
+    setGhostSectionId(null);
+    setStats((s) => ({ ...s, crashCount: s.crashCount + 1 }));
+    setTabChaos(
+      { type: 'chrome_error', code: 'ERR_EMPTY_RESPONSE', isStoryCrash: true },
+      targetTab
+    );
+  };
+
+  const handleStopLoad = () => {
+    crashReqGenRef.current += 1;
+    setTabChaos({ type: 'none' });
+    setPortalFrozen(false);
+    setGhostSectionId(null);
+  };
+
+  const handleCrashPortalInteract = (
+    action: 'select' | 'tab' | 'filter' | 'expand',
+    sectionId?: string
+  ) => {
+    if (
+      chaos.type === 'rate_limit' ||
+      chaos.type === 'ajax_loading' ||
+      chaos.type === 'browser_hang'
+    ) {
+      return;
+    }
     if (phase !== 'story_2045_crash') return;
     if (portalFrozen) return;
+    setGhostSectionId(null);
     const gen = phaseGenRef.current;
     const reqGen = ++crashReqGenRef.current;
     const targetTab: 'xuanke' | 'xuanke2' = activeTabRef.current === 'xuanke2' ? 'xuanke2' : 'xuanke';
 
     if (action === 'select') {
       const r = Math.random();
-      if (r < 0.3) {
-        // 彻底卡死假死
+      if (r < 0.25) {
+        // 假死 + Chrome「页面无响应」弹窗
         setPortalFrozen(true);
         setStats((s) => ({ ...s, crashCount: s.crashCount + 1 }));
         window.setTimeout(() => {
           if (phaseGenRef.current !== gen || crashReqGenRef.current !== reqGen) return;
-          setToast({ type: 'error', text: '页面无响应，请点击刷新按钮重试。' });
-        }, 4500);
-      } else if (r < 0.6) {
-        // 请求超时
-        setChaos({ type: 'ajax_loading', message: '正在选课，请稍候...' });
-        const delay = 3800 + Math.random() * 2400;
+          setTabChaos({ type: 'unresponsive_dialog', isStoryCrash: true }, targetTab);
+        }, 4200);
+      } else if (r < 0.43) {
+        // 假装选上但随后事务回滚（幽灵选课）
+        setTabChaos({ type: 'ajax_loading', message: '正在选课，请稍候...' }, targetTab);
+        const delay = 5000 + Math.random() * 4500;
         window.setTimeout(() => {
           if (phaseGenRef.current !== gen || crashReqGenRef.current !== reqGen) return;
-          setChaos({ type: 'none' });
-          setStats((s) => ({ ...s, crashCount: s.crashCount + 1 }));
-          setToast({ type: 'error', text: '选课失败：服务器响应超时，请稍后再试' });
+          setTabChaos({ type: 'none' });
+          setGhostSectionId(sectionId ?? null);
+          setToast({ type: 'success', text: '选课成功！' });
+          window.setTimeout(() => {
+            if (phaseGenRef.current !== gen || crashReqGenRef.current !== reqGen) return;
+            setGhostSectionId(null);
+            setStats((s) => ({ ...s, crashCount: s.crashCount + 1 }));
+            setToast({
+              type: 'error',
+              text: '数据同步失败：服务器事务回滚，该课程未成功选入！',
+            });
+          }, 3800);
         }, delay);
-      } else if (r < 0.8) {
-        // 点选课直接卡掉登录
-        setChaos({ type: 'ajax_loading', message: '正在选课，请稍候...' });
-        const delay = 3800 + Math.random() * 2400;
+      } else if (r < 0.65) {
+        // 超长超时
+        setTabChaos({ type: 'ajax_loading', message: '正在选课，请稍候...' }, targetTab);
+        const delay = 6000 + Math.random() * 6000;
         window.setTimeout(() => {
           if (phaseGenRef.current !== gen || crashReqGenRef.current !== reqGen) return;
-          setChaos({ type: 'none' });
+          setTabChaos({ type: 'none' });
+          setStats((s) => ({ ...s, crashCount: s.crashCount + 1 }));
+          setToast({ type: 'error', text: '选课失败：服务器响应超时 (504)' });
+        }, delay);
+      } else if (r < 0.83) {
+        // 点选课直接卡掉登录
+        setTabChaos({ type: 'ajax_loading', message: '正在选课，请稍候...' }, targetTab);
+        const delay = 5000 + Math.random() * 4500;
+        window.setTimeout(() => {
+          if (phaseGenRef.current !== gen || crashReqGenRef.current !== reqGen) return;
+          setTabChaos({ type: 'none' });
           setCrashPortalMode('not_open');
           setLoggedInTab('none');
           setSessionDroppedTabs((p) => ({ ...p, [targetTab]: true }));
@@ -569,25 +779,43 @@ export default function App() {
           setStats((s) => ({ ...s, crashCount: s.crashCount + 1 }));
         }, delay);
       } else {
-        // 点选课崩成 504 或 ERR_CONNECTION_RESET
-        setChaos({ type: 'ajax_loading', message: '正在选课，请稍候...' });
-        const delay = 3800 + Math.random() * 2400;
+        // 崩成 Tomcat 500 / Nginx 504 / ERR_CONNECTION_RESET
+        setTabChaos({ type: 'ajax_loading', message: '正在选课，请稍候...' }, targetTab);
+        const delay = 5000 + Math.random() * 4500;
         window.setTimeout(() => {
           if (phaseGenRef.current !== gen || crashReqGenRef.current !== reqGen) return;
           setStats((s) => ({ ...s, crashCount: s.crashCount + 1 }));
-          if (Math.random() < 0.5) {
-            setChaos({
-              type: 'gateway_error',
-              status: 504,
-              title: 'Gateway Time-out',
-              isStoryCrash: true,
-            });
+          const cr = Math.random();
+          if (cr < 0.34) {
+            setTabChaos(
+              {
+                type: 'gateway_error',
+                status: 500,
+                title: 'Internal Server Error',
+                variant: 'tomcat',
+                isStoryCrash: true,
+              },
+              targetTab
+            );
+          } else if (cr < 0.67) {
+            setTabChaos(
+              {
+                type: 'gateway_error',
+                status: 504,
+                title: 'Gateway Time-out',
+                isStoryCrash: true,
+              },
+              targetTab
+            );
           } else {
-            setChaos({
-              type: 'chrome_error',
-              code: 'ERR_CONNECTION_RESET',
-              isStoryCrash: true,
-            });
+            setTabChaos(
+              {
+                type: 'chrome_error',
+                code: 'ERR_CONNECTION_RESET',
+                isStoryCrash: true,
+              },
+              targetTab
+            );
           }
         }, delay);
       }
@@ -595,35 +823,53 @@ export default function App() {
     }
 
     // tab / filter / expand
-    if (crashPortalMode === 'frozen_portal') {
+    if (crashPortalMode === 'frozen_portal' || crashPortalMode === 'raw_html_broken') {
       if (Math.random() < 0.5) {
         setPortalFrozen(true);
         setStats((s) => ({ ...s, crashCount: s.crashCount + 1 }));
         window.setTimeout(() => {
           if (phaseGenRef.current !== gen || crashReqGenRef.current !== reqGen) return;
-          setToast({ type: 'error', text: '前端脚本无响应，请刷新页面' });
-        }, 3400);
+          setTabChaos({ type: 'unresponsive_dialog', isStoryCrash: true }, targetTab);
+        }, 3800);
       } else {
-        setChaos({ type: 'ajax_loading', message: '正在加载...' });
+        setTabChaos({ type: 'ajax_loading', message: '正在加载...' }, targetTab);
         window.setTimeout(() => {
           if (phaseGenRef.current !== gen || crashReqGenRef.current !== reqGen) return;
-          setChaos({ type: 'none' });
           setStats((s) => ({ ...s, crashCount: s.crashCount + 1 }));
-          setToast({ type: 'error', text: '加载失败：请求超时 (504)' });
-        }, 3200 + Math.random() * 2000);
+          if (Math.random() < 0.3) {
+            setTabChaos(
+              {
+                type: 'gateway_error',
+                status: 504,
+                title: 'Gateway Time-out',
+                isStoryCrash: true,
+              },
+              targetTab
+            );
+          } else {
+            setTabChaos({ type: 'none' });
+            setToast({ type: 'error', text: '加载失败：请求超时 (504)' });
+          }
+        }, 5000 + Math.random() * 4000);
       }
     } else {
-      setChaos({ type: 'ajax_loading', message: '正在加载课程数据...' });
+      setTabChaos({ type: 'ajax_loading', message: '正在加载课程数据...' }, targetTab);
       window.setTimeout(() => {
         if (phaseGenRef.current !== gen || crashReqGenRef.current !== reqGen) return;
-        setChaos({ type: 'none' });
+        setTabChaos({ type: 'none' });
         setToast({ type: 'error', text: '接口超时，暂无数据返回' });
-      }, 3200 + Math.random() * 2000);
+      }, 4500 + Math.random() * 3500);
     }
   };
 
   const handleSelect = (course: Course, section: Section) => {
-    if (chaos.type === 'rate_limit') return;
+    if (
+      chaos.type === 'rate_limit' ||
+      chaos.type === 'ajax_loading' ||
+      chaos.type === 'browser_hang'
+    ) {
+      return;
+    }
     if (checkRateLimit()) return;
     if (phase === 'story_repair_window') return;
     if (phase === 'story_2045_crash') {
@@ -663,6 +909,23 @@ export default function App() {
         const cur = enrolledCountsRef.current[section.id] ?? section.initialEnrolled;
         if (!isLottery && cur >= section.capacity) {
           setToast({ type: 'error', text: `该教学班人数已满（${cur}/${section.capacity}）！` });
+          return;
+        }
+        // Rare ghost enrollment rollback in live grab (Act 7 & speedrun)
+        const ghostChance = !isLottery && lagLevel >= 1 ? (lagLevel === 1 ? 0.1 : 0.16) : 0;
+        if (ghostChance > 0 && Math.random() < ghostChance) {
+          const gen = phaseGenRef.current;
+          setGhostSectionId(section.id);
+          setToast({ type: 'success', text: '选课成功！' });
+          window.setTimeout(() => {
+            if (phaseGenRef.current !== gen) return;
+            setGhostSectionId((curId) => (curId === section.id ? null : curId));
+            setStats((s) => ({ ...s, crashCount: s.crashCount + 1 }));
+            setToast({
+              type: 'error',
+              text: '服务器事务回滚：刚才的选课请求未成功入库，请重试！',
+            });
+          }, 3000 + Math.random() * 1200);
           return;
         }
         const nextCounts = { ...enrolledCountsRef.current, [section.id]: cur + 1 };
@@ -742,7 +1005,21 @@ export default function App() {
       for (const s of ALL_SECTIONS) {
         if ((updatedCounts[s.id] ?? s.initialEnrolled) >= s.capacity) newHidden.add(s.id);
       }
+      let keptGenEd = 0;
       for (const c of COURSES) {
+        if (c.category === 'gened') {
+          if (keptGenEd >= 2) continue;
+          if (after.some((e) => e.courseId === c.id)) continue;
+          const openSec = c.sections[0];
+          if (openSec) {
+            newHidden.delete(openSec.id);
+            if ((updatedCounts[openSec.id] ?? 0) >= openSec.capacity) {
+              updatedCounts[openSec.id] = Math.max(0, openSec.capacity - 6);
+            }
+            keptGenEd += 1;
+          }
+          continue;
+        }
         if (c.category !== 'major' && c.category !== 'pe') continue;
         if (after.some((e) => e.courseId === c.id)) continue;
         const lowest = [...c.sections].sort((a, b) => a.review.rating - b.review.rating)[0];
@@ -755,6 +1032,8 @@ export default function App() {
       }
     }
 
+    enrollmentsRef.current = after;
+    enrolledCountsRef.current = updatedCounts;
     setEnrollments(after);
     setEnrolledCounts(updatedCounts);
     setHiddenFullSections(newHidden);
@@ -780,7 +1059,7 @@ export default function App() {
     } else if (phase === 'story_2045_crash') {
       flashTransition('2026年12月29日  15:50', () => {
         resetAct3State();
-        setChaos({ type: 'none' });
+        setTabChaos({ type: 'none' });
         setPhase('story_repair_window');
         const nextTab = loggedInTabRef.current === 'xuanke2' && hasSecondXuankeTab ? 'xuanke2' : 'xuanke';
         if (loggedInTabRef.current === 'none') {
@@ -833,15 +1112,16 @@ export default function App() {
     if (activeTab !== 'xuanke' && activeTab !== 'xuanke2') return;
     if (chaos.type === 'rate_limit') return;
     if (checkRateLimit()) return;
+    const targetTab: 'xuanke' | 'xuanke2' = activeTab;
     const isTabLoggedIn = loggedInTab === activeTab;
     if (phase === 'story_2045_crash') {
       if (crashSeconds < 5) {
         const gen = phaseGenRef.current;
         const reqGen = ++crashReqGenRef.current;
-        setChaos({ type: 'ajax_loading', message: '正在加载数据...' });
+        setTabChaos({ type: 'ajax_loading', message: '正在加载数据...' }, targetTab);
         window.setTimeout(() => {
           if (phaseGenRef.current !== gen || crashReqGenRef.current !== reqGen) return;
-          setChaos({ type: 'none' });
+          setTabChaos({ type: 'none' });
           if (isTabLoggedIn) {
             setToast({ type: 'error', text: '当前不属于选课阶段' });
           }
@@ -852,29 +1132,41 @@ export default function App() {
         const gen = phaseGenRef.current;
         const reqGen = ++crashReqGenRef.current;
         setLoginError(null);
-        setChaos({ type: 'browser_hang', statusText: '正在等待 jaccount.sjtu.edu.cn 的响应...' });
+        setTabChaos(
+          { type: 'browser_hang', statusText: '正在等待 jaccount.sjtu.edu.cn 的响应...' },
+          targetTab
+        );
         window.setTimeout(() => {
           if (phaseGenRef.current !== gen || crashReqGenRef.current !== reqGen) return;
-          if (Math.random() < 0.35) {
+          if (Math.random() < 0.45) {
             setStats((s) => ({ ...s, crashCount: s.crashCount + 1 }));
-            if (Math.random() < 0.5) {
-              setChaos({
-                type: 'gateway_error',
-                status: 502,
-                title: 'Bad Gateway',
-                isStoryCrash: true,
-              });
+            const er = Math.random();
+            if (er < 0.34) {
+              setTabChaos(
+                { type: 'gateway_error', status: 502, title: 'Bad Gateway', isStoryCrash: true },
+                targetTab
+              );
+            } else if (er < 0.67) {
+              setTabChaos(
+                {
+                  type: 'gateway_error',
+                  status: 500,
+                  title: 'Internal Server Error',
+                  variant: 'tomcat',
+                  isStoryCrash: true,
+                },
+                targetTab
+              );
             } else {
-              setChaos({
-                type: 'chrome_error',
-                code: 'ERR_EMPTY_RESPONSE',
-                isStoryCrash: true,
-              });
+              setTabChaos(
+                { type: 'chrome_error', code: 'ERR_TIMED_OUT', isStoryCrash: true },
+                targetTab
+              );
             }
           } else {
-            setChaos({ type: 'none' });
+            setTabChaos({ type: 'none' });
           }
-        }, 3000 + Math.random() * 2200);
+        }, 4500 + Math.random() * 5500);
       }
       return;
     }
@@ -892,28 +1184,39 @@ export default function App() {
       const gen = phaseGenRef.current;
       const reqGen = ++crashReqGenRef.current;
       setLoginError(null);
-      setChaos({ type: 'browser_hang', statusText: '正在等待 jaccount.sjtu.edu.cn 的响应...' });
+      setTabChaos(
+        { type: 'browser_hang', statusText: '正在等待 jaccount.sjtu.edu.cn 的响应...' },
+        target
+      );
       window.setTimeout(() => {
         if (phaseGenRef.current !== gen || crashReqGenRef.current !== reqGen) return;
-        if (Math.random() < 0.45) {
+        if (Math.random() < 0.5) {
           setStats((s) => ({ ...s, crashCount: s.crashCount + 1 }));
           const failRoll = Math.random();
-          if (failRoll < 0.5) {
-            setChaos({ type: 'none' });
+          if (failRoll < 0.4) {
+            setTabChaos({ type: 'none' });
             setLoginError('统一身份认证响应超时，请重试。');
-          } else if (failRoll < 0.75) {
-            setChaos({
-              type: 'gateway_error',
-              status: 502,
-              title: 'Bad Gateway',
-              isStoryCrash: true,
-            });
+          } else if (failRoll < 0.6) {
+            setTabChaos(
+              {
+                type: 'gateway_error',
+                status: 500,
+                title: 'Internal Server Error',
+                variant: 'tomcat',
+                isStoryCrash: true,
+              },
+              target
+            );
+          } else if (failRoll < 0.8) {
+            setTabChaos(
+              { type: 'gateway_error', status: 502, title: 'Bad Gateway', isStoryCrash: true },
+              target
+            );
           } else {
-            setChaos({
-              type: 'chrome_error',
-              code: 'ERR_CONNECTION_RESET',
-              isStoryCrash: true,
-            });
+            setTabChaos(
+              { type: 'chrome_error', code: 'ERR_CONNECTION_RESET', isStoryCrash: true },
+              target
+            );
           }
           return;
         }
@@ -925,10 +1228,13 @@ export default function App() {
         }
         setSessionDroppedTabs((prev) => ({ ...prev, [target]: false }));
         setLoggedInTab(target);
-        setChaos({ type: 'none' });
+        setTabChaos({ type: 'none' });
         setPortalFrozen(false);
-        setCrashPortalMode(Math.random() < 0.65 ? 'frozen_portal' : 'blank_loading');
-      }, 3200 + Math.random() * 2600);
+        const modeRoll = Math.random();
+        setCrashPortalMode(
+          modeRoll < 0.45 ? 'frozen_portal' : modeRoll < 0.75 ? 'raw_html_broken' : 'blank_loading'
+        );
+      }, 5000 + Math.random() * 6000);
       return;
     }
 
@@ -941,7 +1247,7 @@ export default function App() {
     setSessionDroppedTabs((prev) => ({ ...prev, [target]: false }));
     setLoginError(null);
     setLoggedInTab(target);
-    setChaos({ type: 'none' });
+    setTabChaos({ type: 'none' });
   };
 
   const getClock = () => {
@@ -1058,23 +1364,38 @@ export default function App() {
         : URL_MAP.login
       : URL_MAP.xuanke;
 
-  const xuankeTitle =
-    chaos.type === 'chrome_error' && activeTab === 'xuanke'
-      ? 'i.sjtu.edu.cn'
-      : chaos.type === 'gateway_error' && activeTab === 'xuanke'
-      ? `${chaos.status} ${chaos.title}`
-      : loggedInTab !== 'xuanke'
-      ? '海上浇透大学教学信息服务网'
-      : '自主选课';
+  const isChaosVisibleOnActiveTab =
+    chaos.type !== 'none' && (chaosScope === 'all' || chaosScope === activeTab);
 
-  const xuanke2Title =
-    chaos.type === 'chrome_error' && activeTab === 'xuanke2'
-      ? 'i.sjtu.edu.cn'
-      : chaos.type === 'gateway_error' && activeTab === 'xuanke2'
-      ? `${chaos.status} ${chaos.title}`
-      : loggedInTab !== 'xuanke2'
-      ? '海上浇透大学教学信息服务网'
-      : '自主选课';
+  const isCurrentTabHanging =
+    (chaos.type === 'browser_hang' ||
+      (chaos.type === 'white_screen' && !!chaos.statusText)) &&
+    chaosScope === activeTab;
+
+  const isCurrentTabXuanke = activeTab === 'xuanke' || activeTab === 'xuanke2';
+  const shouldHighlightReload =
+    isCurrentTabXuanke &&
+    ((isChaosVisibleOnActiveTab &&
+      (chaos.type === 'gateway_error' || chaos.type === 'white_screen')) ||
+      portalFrozen);
+
+  const getTabTitle = (tabKey: 'xuanke' | 'xuanke2') => {
+    const ownsChaos = chaosScope === 'all' || chaosScope === tabKey;
+    if (ownsChaos) {
+      if (chaos.type === 'chrome_error') return 'i.sjtu.edu.cn';
+      if (chaos.type === 'gateway_error') return `${chaos.status} ${chaos.title}`;
+      if (chaos.type === 'white_screen') return '无标题';
+    }
+    return loggedInTab !== tabKey ? '海上浇透大学教学信息服务网' : '自主选课';
+  };
+
+  const xuankeTitle = getTabTitle('xuanke');
+  const xuanke2Title = getTabTitle('xuanke2');
+
+  const isBusy =
+    chaos.type === 'ajax_loading' ||
+    chaos.type === 'browser_hang' ||
+    chaos.type === 'rate_limit';
 
   const renderXuankeTab = (tabKey: 'xuanke' | 'xuanke2') => (
     <>
@@ -1097,6 +1418,8 @@ export default function App() {
           toast={toast}
           crashPortalMode={crashPortalMode}
           portalFrozen={portalFrozen}
+          ghostSectionId={ghostSectionId}
+          isBusy={isBusy}
           onCrashPortalInteract={handleCrashPortalInteract}
           onSelect={handleSelect}
           onRequestDrop={(id) => setDropTargetId(id)}
@@ -1110,17 +1433,6 @@ export default function App() {
           }}
         />
       )}
-      <ChaosOverlay
-        state={chaos}
-        onRetryCrash={() => {
-          if (chaos.type === 'chrome_error' && chaos.isStoryCrash) {
-            handleBrowserReload();
-          } else {
-            setChaos({ type: 'none' });
-          }
-        }}
-        onDismissCrash={() => setChaos({ type: 'none' })}
-      />
     </>
   );
 
@@ -1135,10 +1447,10 @@ export default function App() {
         xuanke2TabTitle={xuanke2Title}
         jwcUnread={jwcUnread}
         url={currentUrl}
-        isLoading={chaos.type === 'browser_hang'}
+        isLoading={isCurrentTabHanging}
         devToolsOpen={devToolsOpen}
         gunmuMode={gunmuMode}
-        highlightReload={chaos.type === 'gateway_error' || portalFrozen}
+        highlightReload={shouldHighlightReload}
         onSelectTab={(t) => {
           setActiveTab(t);
           if (t === 'jwc') setJwcUnread(false);
@@ -1146,7 +1458,7 @@ export default function App() {
         onOpenSecondXuankeTab={() => {
           setHasSecondXuankeTab(true);
           setActiveTab('xuanke2');
-          if (chaos.type !== 'rate_limit') setChaos({ type: 'none' });
+          if (chaos.type !== 'rate_limit') setTabChaos({ type: 'none' });
           if (loggedInTab === 'xuanke') {
             setLoggedInTab('xuanke2');
             setKickedTabs({ xuanke: true, xuanke2: false });
@@ -1159,7 +1471,25 @@ export default function App() {
           if (activeTab === 'xuanke2') setActiveTab('xuanke');
         }}
         onReload={handleBrowserReload}
+        onStopLoad={handleStopLoad}
         onToggleDevTools={() => setDevToolsOpen((v) => !v)}
+        overlay={
+          isChaosVisibleOnActiveTab ? (
+            <ChaosOverlay
+              state={chaos}
+              onRetryCrash={() => {
+                if (chaos.type === 'chrome_error' && chaos.isStoryCrash) {
+                  handleBrowserReload();
+                } else {
+                  setTabChaos({ type: 'none' });
+                }
+              }}
+              onDismissCrash={() => setTabChaos({ type: 'none' })}
+              onWaitUnresponsive={handleWaitUnresponsive}
+              onKillUnresponsive={handleKillUnresponsive}
+            />
+          ) : undefined
+        }
         devTools={
           <DevToolsPanel
             override={jwcOverride}
@@ -1212,14 +1542,14 @@ export default function App() {
           tabIndex={0}
           onClick={() => {
             setSysToast(null);
-            setChaos({ type: 'none' });
+            setTabChaos({ type: 'none' });
             setActiveTab('jwc');
             setJwcUnread(false);
           }}
           onKeyDown={(e) => {
             if (e.key === 'Enter' || e.key === ' ') {
               setSysToast(null);
-              setChaos({ type: 'none' });
+              setTabChaos({ type: 'none' });
               setActiveTab('jwc');
               setJwcUnread(false);
             }
@@ -1250,7 +1580,7 @@ export default function App() {
       )}
 
       <TutorialOverlay
-        step={tutorialStep}
+        step={hasActiveSession ? tutorialStep : null}
         onPrev={() => setTutorialStep((s) => (s === null ? null : Math.max(0, s - 1)))}
         onNext={() =>
           setTutorialStep((s) => (s === null || s + 1 >= TUTORIAL_STEPS.length ? null : s + 1))
