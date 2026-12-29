@@ -5,6 +5,7 @@ import { findSection } from '../data/courses';
 interface SelectedDrawerProps {
   enrollments: Enrollment[];
   canDropEnrolled: boolean;
+  readOnly?: boolean;
   onRequestDrop: (sectionId: string) => void;
 }
 
@@ -13,8 +14,10 @@ const DAYS = ['一', '二', '三', '四', '五'];
 export const SelectedDrawer: React.FC<SelectedDrawerProps> = ({
   enrollments,
   canDropEnrolled,
+  readOnly,
   onRequestDrop,
 }) => {
+  const [open, setOpen] = useState(true);
   const [showGrid, setShowGrid] = useState(false);
 
   const items = enrollments
@@ -41,18 +44,38 @@ export const SelectedDrawer: React.FC<SelectedDrawerProps> = ({
     }
   }
 
+  if (!open) {
+    return (
+      <div id="tour-drawer" className="drawer-collapsed-handle" onClick={() => setOpen(true)}>
+        <span>选课信息</span>
+        <span className="handle-count">已选 {items.length}</span>
+      </div>
+    );
+  }
+
   return (
-    <aside className="drawer">
+    <aside id="tour-drawer" className="drawer">
       <div className="drawer-hdr">
         <span>选课信息（已选 {items.length}）</span>
-        <button
-          type="button"
-          className="hdr-btn"
-          style={{ padding: '2px 7px', fontSize: 11 }}
-          onClick={() => setShowGrid((v) => !v)}
-        >
-          {showGrid ? '收起课表' : '展开课表'}
-        </button>
+        <div style={{ display: 'flex', gap: 4 }}>
+          <button
+            type="button"
+            className="hdr-btn"
+            style={{ padding: '1px 6px', fontSize: 11 }}
+            onClick={() => setShowGrid((v) => !v)}
+          >
+            {showGrid ? '收起课表' : '展开课表'}
+          </button>
+          <button
+            type="button"
+            className="hdr-btn"
+            style={{ padding: '1px 6px', fontSize: 11 }}
+            onClick={() => setOpen(false)}
+            title="折叠抽屉"
+          >
+            »
+          </button>
+        </div>
       </div>
 
       <div className="drawer-body">
@@ -69,7 +92,7 @@ export const SelectedDrawer: React.FC<SelectedDrawerProps> = ({
           <table className="tt-table">
             <thead>
               <tr>
-                <th style={{ width: 28 }}>节</th>
+                <th style={{ width: 26 }}>节</th>
                 {DAYS.map((d) => (
                   <th key={d}>{d}</th>
                 ))}
@@ -104,12 +127,12 @@ export const SelectedDrawer: React.FC<SelectedDrawerProps> = ({
           </div>
         ) : (
           items.map(({ enrollment, course, section }) => {
-            const locked = enrollment.status === 'enrolled' && !canDropEnrolled;
+            const locked = readOnly || (enrollment.status === 'enrolled' && !canDropEnrolled);
             return (
               <div key={section.id} className={`selected-item ${enrollment.status}`}>
                 <div className="selected-item-top">
                   <span>
-                    {course.name}（{course.credits.toFixed(1)}）
+                    ({course.code}) {course.name}
                   </span>
                   <span className={`mini-status ${enrollment.status}`}>
                     {enrollment.status === 'enrolled' ? '已选上' : '待筛选'}
@@ -117,13 +140,15 @@ export const SelectedDrawer: React.FC<SelectedDrawerProps> = ({
                 </div>
                 <div className="selected-item-meta">
                   <div>
-                    教师：{section.teacher} · {section.review.rating.toFixed(1)}分
+                    教师：{section.teacher} · {section.review.rating.toFixed(1)}分 · {course.credits.toFixed(1)}学分
                   </div>
                   <div>时间：{section.timeText}</div>
                 </div>
-                <div style={{ marginTop: 5, textAlign: 'right' }}>
+                <div style={{ marginTop: 4, textAlign: 'right' }}>
                   {locked ? (
-                    <span style={{ fontSize: 11, color: '#1e7e34', fontWeight: 600 }}>本轮已锁定</span>
+                    <span style={{ fontSize: 11, color: '#1e7e34', fontWeight: 600 }}>
+                      {readOnly ? '修复期只读' : '已锁定'}
+                    </span>
                   ) : (
                     <button
                       type="button"

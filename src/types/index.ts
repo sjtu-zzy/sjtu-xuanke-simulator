@@ -2,6 +2,8 @@ export type CourseCategory = 'major' | 'pe' | 'gened';
 
 export type GenEdModule = '人文学科' | '自然科学' | '艺术修养';
 
+export type CourseSymbol = '◇' | '●' | '▲' | '○' | '★' | '☆';
+
 export interface TimeSlot {
   day: number; // 1 = Mon ... 7 = Sun
   start: number; // 1..14
@@ -46,6 +48,7 @@ export interface Section {
   botSpeed: number; // seats/sec drain tendency during live speedrun
   language: string;
   note?: string;
+  symbol?: CourseSymbol;
   review: SectionReview;
 }
 
@@ -58,6 +61,7 @@ export interface Course {
   genEdModule?: GenEdModule;
   college: string;
   property: string;
+  symbol?: CourseSymbol;
   sections: Section[];
 }
 
@@ -65,21 +69,27 @@ export type GameMode = 'story' | 'speedrun';
 
 export type RoundPhase =
   | 'login'
-  | 'story_haixuan' // 第一轮大课海选
-  | 'story_haixuan_result' // 海选放榜过渡
-  | 'story_2045_crash' // 20:45 炸服名场面
-  | 'story_re_haixuan_1' // 第一次海选（临时调整）
-  | 'story_re_haixuan_1_result'
-  | 'story_re_haixuan_2' // 第二次海选
-  | 'story_re_haixuan_2_result'
-  | 'story_final_grab' // 跨年夜 20:45 抢选后半阶段
+  | 'story_haixuan' // 第1幕：12/16 海选
+  | 'story_haixuan_result' // 第2幕：12/24 海选放榜（前后课表对比）
+  | 'story_2045_crash' // 第3幕：12/28 20:45 抢选炸服名场面
+  | 'story_repair_window' // 第4幕：12/29 15:50 修复窗口期（主修消失只读侦察）
+  | 'story_re_haixuan_1' // 第5幕：12/29 18:00 第一次海选
+  | 'story_re_haixuan_2' // 第6幕：12/30 18:00 第二次海选
+  | 'story_final_grab' // 第7幕：12/31 20:45 跨年夜抢选后半阶段
   | 'speedrun_countdown' // 纯抢选极限模式 20:44:55 倒计时
   | 'speedrun_live' // 90 秒抢选
-  | 'result'; // 结算战报
+  | 'result'; // 第8幕：战报结算
 
 export interface SandboxSettings {
   lagLevel: 0 | 1 | 2; // 0 丝滑校园网, 1 正常期末周, 2 20:45 地狱土豆
   memeLevel: 0 | 1 | 2; // 0 温和写实, 1 经典交大, 2 抽象拉满
+  soundEnabled: boolean;
+  tickerEnabled: boolean;
+}
+
+export interface StudentProfile {
+  name: string;
+  studentId: string;
 }
 
 export type EnrollmentStatus = 'pending' | 'enrolled';
@@ -93,7 +103,7 @@ export interface Enrollment {
 
 export interface NoticeItem {
   id: string;
-  variant: 'official' | 'potato' | 'runaway';
+  variant: 'official' | 'potato' | 'runaway' | 'adjust';
   label: string;
   breadcrumb: string;
   title: string;
@@ -103,6 +113,7 @@ export interface NoticeItem {
   signer: string;
   signDate: string;
   hasTable?: boolean;
+  tableRows?: { round: string; sub?: string; time: string }[];
 }
 
 export interface GameStats {
@@ -119,4 +130,15 @@ export interface GameStats {
   f12Switched: boolean;
   noticesOpened: number;
   reviewsChecked: number;
+}
+
+export interface PersistentData {
+  profile: StudentProfile;
+  soundEnabled: boolean;
+  tickerEnabled: boolean;
+  totalRuns: number;
+  bestAvgRating: number;
+  bestCredits: number;
+  unlockedAchievements: Record<string, { title: string; desc: string; firstUnlockedAt: number }>;
+  titlesUnlocked: string[];
 }

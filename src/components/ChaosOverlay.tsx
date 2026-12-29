@@ -2,8 +2,15 @@ import React from 'react';
 
 export type ChaosState =
   | { type: 'none' }
-  | { type: 'loading'; message: string; queueAhead: number; scriptKids: number }
-  | { type: 'empty_response'; attempts: number; maxAttempts: number; isStoryCrash: boolean }
+  | { type: 'ajax_loading'; message: string }
+  | { type: 'browser_hang'; statusText: string }
+  | {
+      type: 'chrome_error';
+      code: 'ERR_EMPTY_RESPONSE' | 'ERR_CONNECTION_RESET';
+      attempts: number;
+      maxAttempts: number;
+      isStoryCrash: boolean;
+    }
   | { type: 'rate_limit'; secondsLeft: number };
 
 interface ChaosOverlayProps {
@@ -12,6 +19,27 @@ interface ChaosOverlayProps {
   onDismissCrash: () => void;
 }
 
+/** 极简 Chrome 单色“无响应文档”SVG 图标（非花哨 emoji，高拟真） */
+const ChromeSadPageIcon: React.FC = () => (
+  <svg width="46" height="54" viewBox="0 0 46 54" fill="none" aria-hidden="true">
+    <path
+      d="M4 2H30L42 14V50C42 51.1 41.1 52 40 52H4C2.9 52 2 51.1 2 50V4C2 2.9 2.9 2 4 2Z"
+      fill="#F1F3F4"
+      stroke="#5F6368"
+      strokeWidth="2"
+    />
+    <path d="M30 2V14H42" stroke="#5F6368" strokeWidth="2" />
+    <circle cx="15" cy="27" r="2.2" fill="#5F6368" />
+    <circle cx="29" cy="27" r="2.2" fill="#5F6368" />
+    <path
+      d="M14 40C16.5 36.2 27.5 36.2 30 40"
+      stroke="#5F6368"
+      strokeWidth="2.2"
+      strokeLinecap="round"
+    />
+  </svg>
+);
+
 export const ChaosOverlay: React.FC<ChaosOverlayProps> = ({
   state,
   onRetryCrash,
@@ -19,48 +47,55 @@ export const ChaosOverlay: React.FC<ChaosOverlayProps> = ({
 }) => {
   if (state.type === 'none') return null;
 
-  if (state.type === 'loading') {
+  if (state.type === 'ajax_loading') {
     return (
-      <div className="chaos-backdrop translucent">
-        <div className="spinner-box">
-          <div className="spinner" />
-          <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 6 }}>{state.message}</div>
-          <div style={{ fontSize: 12.5, color: '#5c6773', lineHeight: 1.5 }}>
-            前方还有 <strong>{state.queueAhead}</strong> 名同学与{' '}
-            <strong style={{ color: '#d93025' }}>{state.scriptKids}</strong> 个高频脚本哥正在堵门…
-          </div>
+      <div className="zf-loading-mask">
+        <div className="zf-loading-pill">
+          <span className="zf-spinner" />
+          <span>{state.message}</span>
         </div>
       </div>
     );
   }
 
-  if (state.type === 'empty_response') {
+  if (state.type === 'browser_hang') {
+    return (
+      <div className="chrome-hang-mask">
+        <div className="chrome-top-bar" />
+        <div className="chrome-status-corner">{state.statusText}</div>
+      </div>
+    );
+  }
+
+  if (state.type === 'chrome_error') {
+    const desc =
+      state.code === 'ERR_EMPTY_RESPONSE'
+        ? '未发送任何数据。'
+        : '连接已重置。';
     return (
       <div className="chaos-backdrop">
-        <div className="chrome-error">
-          <div style={{ fontSize: 44 }}>🥔💥</div>
+        <div className="chrome-error-real">
+          <ChromeSadPageIcon />
           <h2>该网页无法正常运作</h2>
-          <p style={{ lineHeight: 1.6 }}>
-            <strong>i.sjtu.mock</strong> 未发送任何数据（服务器里的土豆被 20:45 抢课大军吃光了）。
+          <p className="chrome-err-body">
+            <strong>i.sjtu.mock</strong> {desc}
           </p>
-          <p>
-            <code>ERR_EMPTY_RESPONSE</code>
-          </p>
-          {state.isStoryCrash && (
-            <p style={{ fontSize: 12.5, color: '#a6192e', background: '#fdecea', padding: '8px 10px', borderRadius: 4 }}>
-              剧情提示：已重试 {state.attempts}/{state.maxAttempts} 次。再刷新一次看看教务处有没有发紧急通知！
-            </p>
-          )}
-          <div style={{ display: 'flex', gap: 10, marginTop: 18 }}>
-            <button type="button" className="btn-primary" onClick={onRetryCrash}>
-              重新加载 (F5)
+          <p className="chrome-err-code">{state.code}</p>
+          <div className="chrome-err-actions">
+            <button type="button" className="chrome-btn-reload" onClick={onRetryCrash}>
+              重新加载
             </button>
             {!state.isStoryCrash && (
-              <button type="button" className="btn-ghost" onClick={onDismissCrash}>
-                先歇一口气返回
+              <button type="button" className="chrome-btn-back" onClick={onDismissCrash}>
+                返回
               </button>
             )}
           </div>
+          {state.isStoryCrash && (
+            <div className="chrome-story-hint">
+              已尝试重新加载 {state.attempts}/{state.maxAttempts} 次（模拟真实 20:45 连续无响应）
+            </div>
+          )}
         </div>
       </div>
     );
@@ -68,17 +103,12 @@ export const ChaosOverlay: React.FC<ChaosOverlayProps> = ({
 
   return (
     <div className="chaos-backdrop translucent">
-      <div className="spinner-box" style={{ borderTop: '4px solid #d93025' }}>
-        <div style={{ fontSize: 32, marginBottom: 6 }}>🚨</div>
-        <div style={{ fontWeight: 800, fontSize: 16, color: '#a6192e', marginBottom: 6 }}>
-          疑似脚本哥高频请求 · 风控冷却中
+      <div className="waf-box">
+        <div className="waf-title">429 Too Many Requests · 高频请求拦截</div>
+        <div className="waf-body">
+          检测到你在 3 秒内连续发送超过 5 次请求，系统已触发临时限流保护（疑似高频脚本）。请等待冷却结束后再试：
         </div>
-        <div style={{ fontSize: 13, color: '#444', lineHeight: 1.6, marginBottom: 12 }}>
-          你在 3 秒内狂点超过 5 次！教务处 Potato WAF 已将你临时关进小黑屋，请深呼吸等待：
-        </div>
-        <div style={{ fontSize: 28, fontWeight: 800, color: '#d93025', fontFamily: 'monospace' }}>
-          {state.secondsLeft}s
-        </div>
+        <div className="waf-timer">{state.secondsLeft}s</div>
       </div>
     </div>
   );

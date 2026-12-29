@@ -1,7 +1,7 @@
 import { Course } from '../types';
 
 export const COURSES: Course[] = [
-  // ===================== 主修课程（5门必修/核心，用于模拟完整课表） =====================
+  // ===================== 主修课程（6门必修/核心） =====================
   {
     id: 'math-calc',
     code: 'MATH2048',
@@ -10,6 +10,7 @@ export const COURSES: Course[] = [
     category: 'major',
     college: '数学科学学院（虚构）',
     property: '必修',
+    symbol: '◇',
     sections: [
       {
         id: 'math-calc-01',
@@ -29,6 +30,8 @@ export const COURSES: Course[] = [
         botDemand: 2.5,
         botSpeed: 0.9,
         language: '中文',
+        note: '旁听人数已达消防上限',
+        symbol: '◇',
         review: {
           rating: 5.0,
           reviewCount: 2333,
@@ -42,40 +45,6 @@ export const COURSES: Course[] = [
           comments: [
             { author: '匿名小水怪', semester: '2025-2026-2', stars: 5, grade: 'A+', content: '期末前一天看老师板书泪流满面，原来微积分真的可以这么温柔。' },
             { author: '早八昏睡症', semester: '2025-2026-1', stars: 5, grade: '96', content: '走廊都站满了外班来蹭课的，晚来十分钟只能坐窗台上听。' },
-          ],
-        },
-      },
-      {
-        id: 'math-calc-02',
-        courseId: 'math-calc',
-        sectionCode: '(2026-2027-2)-MATH2048-02',
-        teacher: '姜萍',
-        title: '特邀讲师',
-        timeSlots: [
-          { day: 1, start: 1, end: 2, weeks: '1-16周' },
-          { day: 3, start: 3, end: 4, weeks: '1-15周(单)' },
-        ],
-        timeText: '星期一第1-2节{1-16周}、星期三第3-4节{1-15周(单)}',
-        location: '东中院4-101',
-        campus: '闵行',
-        capacity: 55,
-        initialEnrolled: 12,
-        botDemand: 1.05,
-        botSpeed: 0.35,
-        language: '中文',
-        review: {
-          rating: 2.3,
-          reviewCount: 404,
-          tags: ['板书神秘', 'Σ写成主', '建议自学', '保底班'],
-          summary: {
-            grading: '卷面按全年级统改，传说中的神秘加分项至今无人破解。',
-            workload: '平时不点名，主要靠学生自己看教材和网课完成推导。',
-            teaching: '黑板板书极度抽象，曾把求和符号写成主字，把求导写成哲学问题。',
-            advice: '海选没中宋浩后的保底班，选到了建议同步订阅 B 站高数救命合集。',
-          },
-          comments: [
-            { author: '符号学受害者', semester: '2025-2026-2', stars: 2, grade: '76', content: '抄了一整页笔记回去发现全都是连笔艺术字，直接放弃治疗。' },
-            { author: '稳健保底人', semester: '2025-2026-2', stars: 3, grade: '84', content: '胜在不用抢、不点名，当成纯自学时间其实也还行。' },
           ],
         },
       },
@@ -97,6 +66,8 @@ export const COURSES: Course[] = [
         botDemand: 1.5,
         botSpeed: 0.6,
         language: '中文',
+        note: '自带早八物理叫醒',
+        symbol: '◇',
         review: {
           rating: 4.3,
           reviewCount: 618,
@@ -113,6 +84,42 @@ export const COURSES: Course[] = [
           ],
         },
       },
+      {
+        id: 'math-calc-02',
+        courseId: 'math-calc',
+        sectionCode: '(2026-2027-2)-MATH2048-02',
+        teacher: '姜萍',
+        title: '特邀讲师',
+        timeSlots: [
+          { day: 1, start: 1, end: 2, weeks: '1-16周' },
+          { day: 3, start: 3, end: 4, weeks: '1-15周(单)' },
+        ],
+        timeText: '星期一第1-2节{1-16周}、星期三第3-4节{1-15周(单)}',
+        location: '东中院4-101',
+        campus: '闵行',
+        capacity: 55,
+        initialEnrolled: 12,
+        botDemand: 0.95,
+        botSpeed: 0.3,
+        language: '中文',
+        note: '建议自带板书翻译',
+        symbol: '◇',
+        review: {
+          rating: 2.3,
+          reviewCount: 404,
+          tags: ['板书神秘', 'Σ写成主', '建议自学', '保底班'],
+          summary: {
+            grading: '卷面按全年级统改，传说中的神秘加分项至今无人破解。',
+            workload: '平时不点名，主要靠学生自己看教材和网课完成推导。',
+            teaching: '黑板板书极度抽象，曾把求和符号写成主字，把求导写成哲学问题。',
+            advice: '海选没中宋浩后的保底班，选到了建议同步订阅 B 站高数救命合集。',
+          },
+          comments: [
+            { author: '符号学受害者', semester: '2025-2026-2', stars: 2, grade: '76', content: '抄了一整页笔记回去发现全都是连笔艺术字，直接放弃治疗。' },
+            { author: '稳健保底人', semester: '2025-2026-2', stars: 3, grade: '84', content: '胜在不用抢、不点名，当成纯自学时间其实也还行。' },
+          ],
+        },
+      },
     ],
   },
   {
@@ -123,6 +130,7 @@ export const COURSES: Course[] = [
     category: 'major',
     college: '厚大法学院（虚构）',
     property: '必修',
+    symbol: '◇',
     sections: [
       {
         id: 'law-ethics-01',
@@ -139,6 +147,8 @@ export const COURSES: Course[] = [
         botDemand: 2.9,
         botSpeed: 1.4,
         language: '中文',
+        note: '张三免责',
+        symbol: '◇',
         review: {
           rating: 4.95,
           reviewCount: 1998,
@@ -152,37 +162,6 @@ export const COURSES: Course[] = [
           comments: [
             { author: '法外狂徒本徒', semester: '2025-2026-2', stars: 5, grade: 'A+', content: '第一次上思政课全场自发鼓掌，建议给东中院加装折叠椅。' },
             { author: '守法公民', semester: '2025-2026-1', stars: 5, grade: '94', content: '听完课觉得自己对人生和规则的理解都深了一层。' },
-          ],
-        },
-      },
-      {
-        id: 'law-ethics-02',
-        courseId: 'law-ethics',
-        sectionCode: '(2026-2027-2)-LAW1204-02',
-        teacher: '郭继承',
-        title: '副教授',
-        timeSlots: [{ day: 1, start: 6, end: 8, weeks: '2-17周' }],
-        timeText: '星期一第6-8节{2-17周}',
-        location: '东下院405',
-        campus: '闵行',
-        capacity: 96,
-        initialEnrolled: 38,
-        botDemand: 1.25,
-        botSpeed: 0.7,
-        language: '中文',
-        review: {
-          rating: 3.1,
-          reviewCount: 256,
-          tags: ['老师您别哭', '情绪充沛', '不划重点'],
-          summary: {
-            grading: '平时分看签到和听课态度，期末改卷中规中矩，多在 82–88 之间。',
-            workload: '零 pre，但全学期随机 4 次纸质签到，缺一次痛失 10 分。',
-            teaching: '讲到动情处常常热泪盈眶，课堂充满“这到底是不是真爱”的灵魂发问。',
-            advice: '记住随身带纸巾，前两排严禁戴耳机低头打游戏。',
-          },
-          comments: [
-            { author: '抽纸批发商', semester: '2025-2026-2', stars: 3, grade: '85', content: '老师人挺真诚的，就是情绪起伏太大我容易笑场憋不住。' },
-            { author: '耳机受害者', semester: '2025-2026-1', stars: 3, grade: '82', content: '别坐前排！真的会被深情凝视提问！' },
           ],
         },
       },
@@ -201,6 +180,8 @@ export const COURSES: Course[] = [
         botDemand: 1.15,
         botSpeed: 0.5,
         language: '中文',
+        note: '上课须遵守伦理',
+        symbol: '◇',
         review: {
           rating: 3.6,
           reviewCount: 188,
@@ -209,11 +190,44 @@ export const COURSES: Course[] = [
             grading: '平时分比较大方，期末按点给分，正常背诵基本稳拿 85–90。',
             workload: '每节课花样扫码签到，需交一份小组展示 PPT。',
             teaching: '说话自带口音与节奏感，遇上不遵守课堂纪律的同学会当场喊“拱出去”。',
-            advice: '中规中矩的避雷后次选，比 1.6 分地狱班安全很多。',
+            advice: '中规中矩的避雷后次选，比 1.5 分地狱班安全很多。',
           },
           comments: [
             { author: '微笑小狗', semester: '2025-2026-2', stars: 4, grade: '88', content: '只要老老实实签到，其实给分比隔壁班大方多了。' },
             { author: 'iPhone患者', semester: '2025-2026-1', stars: 3, grade: '84', content: '期末多选真的难，记得去论坛找外班重点背。' },
+          ],
+        },
+      },
+      {
+        id: 'law-ethics-02',
+        courseId: 'law-ethics',
+        sectionCode: '(2026-2027-2)-LAW1204-02',
+        teacher: '郭继承',
+        title: '副教授',
+        timeSlots: [{ day: 1, start: 6, end: 8, weeks: '2-17周' }],
+        timeText: '星期一第6-8节{2-17周}',
+        location: '东下院405',
+        campus: '闵行',
+        capacity: 96,
+        initialEnrolled: 38,
+        botDemand: 1.25,
+        botSpeed: 0.7,
+        language: '中文',
+        note: '前排建议带纸巾',
+        symbol: '◇',
+        review: {
+          rating: 3.1,
+          reviewCount: 256,
+          tags: ['老师您别哭', '情绪充沛', '不划重点'],
+          summary: {
+            grading: '平时分看签到和听课态度，期末改卷中规中矩，多在 82–88 之间。',
+            workload: '零 pre，但全学期随机 4 次纸质签到，缺一次痛失 10 分。',
+            teaching: '讲到动情处常常热泪盈眶，课堂充满“这到底是不是真爱”的灵魂发问。',
+            advice: '记住随身带纸巾，前两排严禁戴耳机低头打游戏。',
+          },
+          comments: [
+            { author: '抽纸批发商', semester: '2025-2026-2', stars: 3, grade: '85', content: '老师人挺真诚的，就是情绪起伏太大我容易笑场憋不住。' },
+            { author: '耳机受害者', semester: '2025-2026-1', stars: 3, grade: '82', content: '别坐前排！真的会被深情凝视提问！' },
           ],
         },
       },
@@ -232,6 +246,8 @@ export const COURSES: Course[] = [
         botDemand: 0.25,
         botSpeed: 0.1,
         language: '中文',
+        note: '严禁迟到',
+        symbol: '◇',
         review: {
           rating: 1.5,
           reviewCount: 129,
@@ -251,6 +267,114 @@ export const COURSES: Course[] = [
     ],
   },
   {
+    id: 'poli-current',
+    code: 'POLI1205',
+    name: '形势与政策（热梗专题版）',
+    credits: 0.5,
+    category: 'major',
+    college: '战略忽悠研究院（虚构）',
+    property: '必修',
+    symbol: '◇',
+    sections: [
+      {
+        id: 'poli-current-01',
+        courseId: 'poli-current',
+        sectionCode: '(2026-2027-2)-POLI1205-01',
+        teacher: '张维为',
+        title: '教授',
+        timeSlots: [{ day: 3, start: 9, end: 10, weeks: '3周,7周,11周,15周' }],
+        timeText: '星期三第9-10节{3周,7周,11周,15周}',
+        location: '东中院2-306',
+        campus: '闵行',
+        capacity: 80,
+        initialEnrolled: 68,
+        botDemand: 2.0,
+        botSpeed: 1.0,
+        language: '中文',
+        note: '这就是交大',
+        symbol: '◇',
+        review: {
+          rating: 4.9,
+          reviewCount: 410,
+          tags: ['这就是中国', '几乎0签到', '限字数反内卷', '神中神'],
+          summary: {
+            grading: '平时 50%+期末 800 字随笔+开卷，满屏 95 / A+ 满绩。',
+            workload: '全学期仅 4 次课，几乎不签到，课堂自由度拉满。',
+            teaching: '句句金句，“我觉得是这样”“这就是自信”，氛围轻松幽默。',
+            advice: '无脑冲顶配形策班，选到就是赢。',
+          },
+          comments: [
+            { author: '赢麻了', semester: '2025-2026-2', stars: 5, grade: 'A+', content: '期末论文开头写了一句“我早就说过”，直接拿了满绩。' },
+          ],
+        },
+      },
+      {
+        id: 'poli-current-02',
+        courseId: 'poli-current',
+        sectionCode: '(2026-2027-2)-POLI1205-02',
+        teacher: '局座张召忠',
+        title: '教授',
+        timeSlots: [{ day: 3, start: 9, end: 10, weeks: '4周,8周,12周,15周' }],
+        timeText: '星期三第9-10节{4周,8周,12周,15周}',
+        location: '东下院115',
+        campus: '闵行',
+        capacity: 80,
+        initialEnrolled: 52,
+        botDemand: 1.5,
+        botSpeed: 0.75,
+        language: '中文',
+        note: '海带缠潜艇专题',
+        symbol: '◇',
+        review: {
+          rating: 4.8,
+          reviewCount: 289,
+          tags: ['雾霾防激光', '因果律武器', '给分极好'],
+          summary: {
+            grading: '线上面向全开卷+小感想，多名反馈 4.3/A+。',
+            workload: '仅 4 节专题课，提前通知签到，非常温柔体谅学生。',
+            teaching: '从海带缠潜艇讲到国际格局，风趣可爱、故事感极强。',
+            advice: '和张维为并列第一梯队，周三下午完全不冲突。',
+          },
+          comments: [
+            { author: '海带科研员', semester: '2025-2026-1', stars: 5, grade: '96', content: '听局座讲课简直是一种享受，还给满绩！' },
+          ],
+        },
+      },
+      {
+        id: 'poli-current-03',
+        courseId: 'poli-current',
+        sectionCode: '(2026-2027-2)-POLI1205-03',
+        teacher: '某严签讲师',
+        title: '讲师',
+        timeSlots: [{ day: 3, start: 9, end: 10, weeks: '3周,7周,11周,15周' }],
+        timeText: '星期三第9-10节{3周,7周,11周,15周}',
+        location: '东上院212',
+        campus: '闵行',
+        capacity: 80,
+        initialEnrolled: 6,
+        botDemand: 0.6,
+        botSpeed: 0.25,
+        language: '中文',
+        note: '每节必电子签',
+        symbol: '◇',
+        review: {
+          rating: 3.4,
+          reviewCount: 64,
+          tags: ['每节必签', '不建微信群', '只回邮件'],
+          summary: {
+            grading: '中规中矩，A 或 88–90 常见。',
+            workload: '只有 4 节课但每次必签到，缺一次掉一档。',
+            teaching: '性格孤高，不建群只发邮件，反感后排小声嘀咕。',
+            advice: '前面两班没抢到时的兜底选择，记得按时到场别聊天。',
+          },
+          comments: [
+            { author: '邮件等待者', semester: '2025-2026-2', stars: 3, grade: '86', content: '别在课上讲话就行，其余其实还好。' },
+          ],
+        },
+      },
+    ],
+  },
+  {
     id: 'ee-lab',
     code: 'EE2906',
     name: '电工学与炸板实验',
@@ -258,6 +382,7 @@ export const COURSES: Course[] = [
     category: 'major',
     college: '小米实验室（虚构）',
     property: '必修',
+    symbol: '●',
     sections: [
       {
         id: 'ee-lab-01',
@@ -273,7 +398,9 @@ export const COURSES: Course[] = [
         initialEnrolled: 22,
         botDemand: 2.6,
         botSpeed: 1.5,
-        language: '中文/AreYouOK',
+        language: '中文/英文',
+        note: 'Are you OK?',
+        symbol: '●',
         review: {
           rating: 4.9,
           reviewCount: 520,
@@ -305,6 +432,8 @@ export const COURSES: Course[] = [
         botDemand: 1.25,
         botSpeed: 0.75,
         language: '中文',
+        note: '需自备不锈钢盆',
+        symbol: '●',
         review: {
           rating: 3.9,
           reviewCount: 112,
@@ -336,6 +465,8 @@ export const COURSES: Course[] = [
         botDemand: 0.4,
         botSpeed: 0.15,
         language: '中文',
+        note: '严查波形是否保熟',
+        symbol: '●',
         review: {
           rating: 1.2,
           reviewCount: 87,
@@ -362,6 +493,7 @@ export const COURSES: Course[] = [
     category: 'major',
     college: '土豆运维学院（虚构）',
     property: '必修',
+    symbol: '☆',
     sections: [
       {
         id: 'se-design-01',
@@ -378,6 +510,8 @@ export const COURSES: Course[] = [
         botDemand: 1.75,
         botSpeed: 0.7,
         language: '中文/英文',
+        note: 'TBL小测',
+        symbol: '☆',
         review: {
           rating: 4.4,
           reviewCount: 240,
@@ -409,6 +543,8 @@ export const COURSES: Course[] = [
         botDemand: 0.7,
         botSpeed: 0.25,
         language: '中文',
+        note: '严禁高频请求',
+        symbol: '☆',
         review: {
           rating: 1.8,
           reviewCount: 337,
@@ -435,6 +571,7 @@ export const COURSES: Course[] = [
     category: 'major',
     college: '电子榨菜工程学院（虚构）',
     property: '必修',
+    symbol: '▲',
     sections: [
       {
         id: 'stat-plan-01',
@@ -451,6 +588,8 @@ export const COURSES: Course[] = [
         botDemand: 1.45,
         botSpeed: 0.6,
         language: '中文',
+        note: '偶发小作文加分',
+        symbol: '▲',
         review: {
           rating: 4.5,
           reviewCount: 215,
@@ -482,6 +621,8 @@ export const COURSES: Course[] = [
         botDemand: 0.6,
         botSpeed: 0.25,
         language: '中文',
+        note: '行为艺术预警',
+        symbol: '▲',
         review: {
           rating: 3.3,
           reviewCount: 95,
@@ -501,7 +642,7 @@ export const COURSES: Course[] = [
     ],
   },
 
-  // ===================== 板块课(体育（4）)（均为周一第9-10节，避免时间冲突） =====================
+  // ===================== 板块课(体育（4）)（均为周一第9-10节） =====================
   {
     id: 'pe-taiji',
     code: 'PE004C42',
@@ -510,6 +651,7 @@ export const COURSES: Course[] = [
     category: 'pe',
     college: '体育系（虚构）',
     property: '必修',
+    symbol: '▲',
     sections: [
       {
         id: 'pe-taiji-01',
@@ -526,6 +668,8 @@ export const COURSES: Course[] = [
         botDemand: 2.8,
         botSpeed: 1.3,
         language: '中文',
+        note: '切磋请讲武德',
+        symbol: '▲',
         review: {
           rating: 5.0,
           reviewCount: 1666,
@@ -552,6 +696,7 @@ export const COURSES: Course[] = [
     category: 'pe',
     college: '体育系（虚构）',
     property: '必修',
+    symbol: '▲',
     sections: [
       {
         id: 'pe-run-01',
@@ -568,6 +713,8 @@ export const COURSES: Course[] = [
         botDemand: 1.65,
         botSpeed: 0.9,
         language: '中文',
+        note: '自带志愿咨询',
+        symbol: '▲',
         review: {
           rating: 4.8,
           reviewCount: 734,
@@ -594,6 +741,7 @@ export const COURSES: Course[] = [
     category: 'pe',
     college: '体育系（虚构）',
     property: '必修',
+    symbol: '▲',
     sections: [
       {
         id: 'pe-bball-01',
@@ -610,6 +758,8 @@ export const COURSES: Course[] = [
         botDemand: 1.45,
         botSpeed: 0.75,
         language: '中文',
+        note: '背带裤非必选',
+        symbol: '▲',
         review: {
           rating: 4.6,
           reviewCount: 912,
@@ -636,6 +786,7 @@ export const COURSES: Course[] = [
     category: 'pe',
     college: '体育系（虚构）',
     property: '必修',
+    symbol: '▲',
     sections: [
       {
         id: 'pe-soccer-01',
@@ -652,6 +803,8 @@ export const COURSES: Course[] = [
         botDemand: 0.35,
         botSpeed: 0.15,
         language: '上海话/中文',
+        note: '玻璃心慎选',
+        symbol: '▲',
         review: {
           rating: 2.2,
           reviewCount: 301,
@@ -681,6 +834,7 @@ export const COURSES: Course[] = [
     genEdModule: '人文学科',
     college: '抽象外国语学院（虚构）',
     property: '通识核心课程',
+    symbol: '◇',
     sections: [
       {
         id: 'ge-jp-01',
@@ -697,10 +851,12 @@ export const COURSES: Course[] = [
         botDemand: 2.4,
         botSpeed: 1.1,
         language: '川渝日语',
+        note: 'N1免听',
+        symbol: '◇',
         review: {
           rating: 4.9,
           reviewCount: 2580,
-          tags: ['N1没用', '抽象神课', '满屏NM$L', '给分极好'],
+          tags: ['N1没用', '抽象神课', '地道口语', '给分极好'],
           summary: {
             grading: '期末只需用五十音朗读一段评论区文学，基本 90–96，优秀率拉满。',
             workload: '全学期仅 1 次随机口头点名，允许边吃夜宵边听课，自由度天花板。',
@@ -716,6 +872,51 @@ export const COURSES: Course[] = [
     ],
   },
   {
+    id: 'ge-night',
+    code: 'HUM1099',
+    name: '夜间自习室安全与人文关怀',
+    credits: 2.0,
+    category: 'gened',
+    genEdModule: '人文学科',
+    college: '东区生活书院（虚构）',
+    property: '通识核心课程',
+    symbol: '◇',
+    sections: [
+      {
+        id: 'ge-night-01',
+        courseId: 'ge-night',
+        sectionCode: '(2026-2027-2)-HUM1099-01',
+        teacher: '杰哥',
+        title: '讲师',
+        timeSlots: [{ day: 5, start: 11, end: 12, weeks: '1-16周' }],
+        timeText: '星期五第11-12节{1-16周}',
+        location: '东下院204',
+        campus: '闵行',
+        capacity: 45,
+        initialEnrolled: 11,
+        botDemand: 0.9,
+        botSpeed: 0.35,
+        language: '中文',
+        note: '不要随便跟陌生人走',
+        symbol: '◇',
+        review: {
+          rating: 3.7,
+          reviewCount: 152,
+          tags: ['让我看看', '不要啊', '案例真实', '反诈满分'],
+          summary: {
+            grading: '期末交一份宿舍安全演练脚本，得分大多在 84–90 之间。',
+            workload: '周五晚课事很少，偶尔发面包和饮料。',
+            teaching: '反诈与宿舍安全案例极具警示意义，金句“你害羞什么”让人铭记终身。',
+            advice: '余量很充裕的人文保底课，适合想避开周中晚课的同学。',
+          },
+          comments: [
+            { author: '阿伟', semester: '2025-2026-2', stars: 4, grade: '87', content: '听完安全意识直接拉满，再也不在外面乱喝饮料了。' },
+          ],
+        },
+      },
+    ],
+  },
+  {
     id: 'ge-litang',
     code: 'ENVR1066',
     name: '高原生态与锐克5研究',
@@ -724,6 +925,7 @@ export const COURSES: Course[] = [
     genEdModule: '自然科学',
     college: '理塘环境研究院（虚构）',
     property: '通识核心课程',
+    symbol: '◇',
     sections: [
       {
         id: 'ge-litang-01',
@@ -740,6 +942,8 @@ export const COURSES: Course[] = [
         botDemand: 1.55,
         botSpeed: 0.7,
         language: '中文/藏语',
+        note: '禁电子烟',
+        symbol: '◇',
         review: {
           rating: 4.7,
           reviewCount: 612,
@@ -759,6 +963,51 @@ export const COURSES: Course[] = [
     ],
   },
   {
+    id: 'ge-melon',
+    code: 'MATH1099',
+    name: '买瓜与非线性动力学',
+    credits: 2.0,
+    category: 'gened',
+    genEdModule: '自然科学',
+    college: '水果力学研究所（虚构）',
+    property: '通识核心课程',
+    symbol: '◇',
+    sections: [
+      {
+        id: 'ge-melon-01',
+        courseId: 'ge-melon',
+        sectionCode: '(2026-2027-2)-MATH1099-01',
+        teacher: '华强（客座）',
+        title: '研究员',
+        timeSlots: [{ day: 3, start: 11, end: 12, weeks: '1-12周' }],
+        timeText: '星期三第11-12节{1-12周}',
+        location: '东中院1-107',
+        campus: '闵行',
+        capacity: 60,
+        initialEnrolled: 42,
+        botDemand: 1.9,
+        botSpeed: 0.9,
+        language: '中文',
+        note: '与周三孙笑川时间冲突',
+        symbol: '◇',
+        review: {
+          rating: 4.8,
+          reviewCount: 403,
+          tags: ['吸铁石实验', '这瓜保熟吗', '不点名', '好给分'],
+          summary: {
+            grading: '和电工实验判若两人！这门通识里老师笑眯眯给分，报告写清楚稳 90+。',
+            workload: '仅一次称重误差实验 + 开卷小作文，几乎不点名。',
+            teaching: '从两块钱一斤推导至弹簧振子磁阻尼，极度有趣。',
+            advice: '注意与周三孙笑川《基础日语》时间冲突，二选一即可。',
+          },
+          comments: [
+            { author: '西瓜摊主', semester: '2025-2026-2', stars: 5, grade: '95', content: '电工实验里重拳出击，通识课里唯唯诺诺给高分，反差拉满！' },
+          ],
+        },
+      },
+    ],
+  },
+  {
     id: 'ge-antique',
     code: 'ART1099',
     name: '古董鉴赏与开门艺术',
@@ -767,6 +1016,7 @@ export const COURSES: Course[] = [
     genEdModule: '艺术修养',
     college: '听泉文博学院（虚构）',
     property: '通识核心课程',
+    symbol: '◇',
     sections: [
       {
         id: 'ge-antique-01',
@@ -783,6 +1033,8 @@ export const COURSES: Course[] = [
         botDemand: 2.2,
         botSpeed: 1.0,
         language: '中文',
+        note: '可带宿舍传家宝',
+        symbol: '◇',
         review: {
           rating: 4.85,
           reviewCount: 888,
@@ -810,6 +1062,7 @@ export const COURSES: Course[] = [
     genEdModule: '艺术修养',
     college: '棋院艺术中心（虚构）',
     property: '通识核心课程',
+    symbol: '◇',
     sections: [
       {
         id: 'ge-go-01',
@@ -826,6 +1079,8 @@ export const COURSES: Course[] = [
         botDemand: 1.5,
         botSpeed: 0.65,
         language: '中文',
+        note: '不严查考勤',
+        symbol: '◇',
         review: {
           rating: 4.6,
           reviewCount: 416,
