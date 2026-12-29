@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Course,
   Enrollment,
@@ -116,10 +116,23 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
   const isCrashPhase = phase === 'story_2045_crash';
   const [activeTab, setActiveTab] = useState<PortalTab>('major');
   const [frozenClickingId, setFrozenClickingId] = useState<string | null>(null);
+  const [tabRateAlert, setTabRateAlert] = useState<string | null>(null);
+  const tabSwitchTimesRef = useRef<number[]>([]);
 
   useEffect(() => {
     setFrozenClickingId(null);
   }, [phase, crashPortalMode, portalFrozen]);
+
+  useEffect(() => {
+    if (!tabRateAlert) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setTabRateAlert(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [tabRateAlert]);
 
   useEffect(() => {
     if (isRepair && activeTab === 'major') {
@@ -135,6 +148,8 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
     setAvailFilter('all');
     setConflictFilter('all');
     setLangFilter('all');
+    setTabRateAlert(null);
+    tabSwitchTimesRef.current = [];
     if (phase === 'story_re_haixuan_1') {
       setActiveTab('major');
     }
@@ -250,6 +265,16 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
   };
 
   const handleSwitchTab = (tab: PortalTab) => {
+    if (tab === activeTab || portalFrozen) return;
+    const now = Date.now();
+    const recent = tabSwitchTimesRef.current.filter((t) => now - t < 3000);
+    const lastTs = recent[recent.length - 1] ?? 0;
+    if (now - lastTs < 800 || recent.length >= 2) {
+      tabSwitchTimesRef.current = recent;
+      setTabRateAlert('您的操作过于频繁，请勿频繁切换页签，稍后再试！');
+      return;
+    }
+    tabSwitchTimesRef.current = [...recent, now];
     if (isCrashPhase) {
       onCrashPortalInteract?.('tab');
       return;
@@ -654,6 +679,30 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
         onRequestDrop={onRequestDrop}
         onOpenTimetableModal={onOpenTimetableModal}
       />
+
+      {tabRateAlert && (
+        <div className="modal-backdrop" onClick={() => setTabRateAlert(null)}>
+          <div
+            className="modal-card"
+            style={{ maxWidth: 380 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-hdr">
+              <strong>提示</strong>
+            </div>
+            <div className="modal-body">{tabRateAlert}</div>
+            <div className="modal-ftr">
+              <button
+                type="button"
+                className="btn-zf-query"
+                onClick={() => setTabRateAlert(null)}
+              >
+                确定
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
