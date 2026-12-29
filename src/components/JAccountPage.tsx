@@ -1,15 +1,16 @@
 import React from 'react';
 
 interface JAccountPageProps {
+  studentId: string;
   isKickout: boolean;
   onLogin: () => void;
 }
 
-export const JAccountPage: React.FC<JAccountPageProps> = ({ isKickout, onLogin }) => {
+export const JAccountPage: React.FC<JAccountPageProps> = ({ studentId, isKickout, onLogin }) => {
   return (
     <div className="ja-shell">
       <div className="ja-topbar">
-        <span className="ja-brand">上海交通大学教学信息服务网</span>
+        <span className="ja-brand">海上浇透大学教学信息服务网</span>
       </div>
       <div className="ja-main">
         <div className="ja-card">
@@ -20,7 +21,7 @@ export const JAccountPage: React.FC<JAccountPageProps> = ({ isKickout, onLogin }
             </div>
           )}
           <div className="ja-field">
-            <input type="text" value="525010910001" readOnly aria-label="用户名" />
+            <input type="text" value={studentId} readOnly aria-label="用户名" />
           </div>
           <div className="ja-field">
             <input type="password" value="••••••••••" readOnly aria-label="密码" />

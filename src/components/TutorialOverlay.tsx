@@ -3,7 +3,7 @@ import React from 'react';
 export const TUTORIAL_STEPS = [
   {
     title: '1 / 4 · 浏览器三个标签页',
-    content: '顶部切换「自主选课」「SJTU选课社区」「上海交通大学教务处」三个原生标签页。点「+」新开第二个选课标签会触发真实的 kickout=1 互踢下线。',
+    content: '顶部切换「自主选课」「SJTU选课社区」「海上浇透大学教务处」三个原生标签页。点「+」新开第二个选课标签会触发真实的 kickout=1 互踢下线。',
   },
   {
     title: '2 / 4 · 先查评价再选课',

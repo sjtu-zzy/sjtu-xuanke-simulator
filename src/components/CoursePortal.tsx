@@ -19,7 +19,6 @@ interface CoursePortalProps {
   hiddenFullSections: Set<string>;
   enrollments: Enrollment[];
   toast: { type: 'info' | 'success' | 'error'; text: string } | null;
-  crashPhaseOpened: boolean;
   onSelect: (course: Course, section: Section) => void;
   onRequestDrop: (sectionId: string) => void;
   onOpenTimetableModal: () => void;
@@ -37,11 +36,43 @@ const ROUND_INFO: Record<string, { name: string; range: string }> = {
   speedrun_live: { name: '抢选', range: '2026-12-28 20:45:00 - 2027-01-04 17:00:00' },
 };
 
+function parseWeeks(weeksText?: string): Set<number> | null {
+  if (!weeksText) return null;
+  const result = new Set<number>();
+  const parts = weeksText.split(/[,，]/);
+  for (const raw of parts) {
+    const part = raw.trim();
+    if (!part) continue;
+    const oddOnly = part.includes('单');
+    const evenOnly = part.includes('双');
+    const rangeMatch = part.match(/(\d+)\s*-\s*(\d+)/);
+    if (rangeMatch) {
+      const start = Number(rangeMatch[1]);
+      const end = Number(rangeMatch[2]);
+      for (let w = start; w <= end; w += 1) {
+        if (oddOnly && w % 2 === 0) continue;
+        if (evenOnly && w % 2 === 1) continue;
+        result.add(w);
+      }
+      continue;
+    }
+    const singleMatch = part.match(/(\d+)/);
+    if (singleMatch) {
+      result.add(Number(singleMatch[1]));
+    }
+  }
+  return result.size > 0 ? result : null;
+}
+
 export function hasTimeOverlap(a: Section, b: Section): boolean {
   for (const sa of a.timeSlots) {
     for (const sb of b.timeSlots) {
-      if (sa.day === sb.day && sa.start <= sb.end && sb.start <= sa.end) {
-        return true;
+      if (sa.day !== sb.day || sa.start > sb.end || sb.start > sa.end) continue;
+      const wa = parseWeeks(sa.weeks);
+      const wb = parseWeeks(sb.weeks);
+      if (!wa || !wb) return true;
+      for (const w of wa) {
+        if (wb.has(w)) return true;
       }
     }
   }
@@ -56,7 +87,6 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
   hiddenFullSections,
   enrollments,
   toast,
-  crashPhaseOpened,
   onSelect,
   onRequestDrop,
   onOpenTimetableModal,
@@ -70,6 +100,12 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
       setActiveTab('pe');
     }
   }, [isRepair, activeTab]);
+
+  useEffect(() => {
+    if (phase === 'story_re_haixuan_1') {
+      setActiveTab('major');
+    }
+  }, [phase]);
 
   const [draftQuery, setDraftQuery] = useState('');
   const [appliedQuery, setAppliedQuery] = useState('');
@@ -174,13 +210,13 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
     setLangFilter('all');
   };
 
-  // Authentic "不属于选课阶段" screen right before 20:45:00
-  if (phase === 'story_2045_crash' && !crashPhaseOpened) {
+  // Authentic "不属于选课阶段" screen throughout the 20:45 crash phase until reload triggers crash
+  if (phase === 'story_2045_crash') {
     return (
       <div className="zf-page">
         <div className="zf-red-hdr">
           <div className="zf-red-hdr-left">
-            <span className="zf-sys-name">上海交通大学教学信息服务网</span>
+            <span className="zf-sys-name">海上浇透大学教学信息服务网</span>
             <span className="zf-sys-sub">自主选课</span>
           </div>
           <div className="zf-red-hdr-right">{profile.name}</div>
@@ -199,7 +235,7 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
       {/* 纯净交大红顶栏：仅保留原版文字与用户名 */}
       <div className="zf-red-hdr">
         <div className="zf-red-hdr-left">
-          <span className="zf-sys-name">上海交通大学教学信息服务网</span>
+          <span className="zf-sys-name">海上浇透大学教学信息服务网</span>
           <span className="zf-sys-sub">自主选课</span>
         </div>
         <div className="zf-red-hdr-right">{profile.name}</div>
@@ -485,7 +521,7 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
                                     className="zf-op-btn pick"
                                     disabled={
                                       phase === 'speedrun_countdown' ||
-                                      (!isLotteryRound && isFull && phase !== 'story_2045_crash') ||
+                                      (!isLotteryRound && isFull) ||
                                       sameCoursePicked
                                     }
                                     onClick={() => onSelect(course, section)}

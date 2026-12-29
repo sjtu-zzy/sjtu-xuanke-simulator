@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { JwcOverride, NoticeItem } from '../types';
 import { JWC_NOTICES } from '../data/notices';
 
@@ -15,8 +15,11 @@ export const JwcTab: React.FC<JwcTabProps> = ({ actIndex, override, onNoticeView
   );
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  useEffect(() => {
+    setSelectedId(null);
+  }, [actIndex]);
   const activeNotice: NoticeItem | null =
-    notices.find((n) => n.id === selectedId) ?? (notices.length > 0 && actIndex >= 3 ? notices[0] : null);
+    notices.find((n) => n.id === selectedId) ?? notices[0] ?? null;
 
   const isGunmu = override.preset === 'gunmu';
   const displayTitle = isGunmu
@@ -44,7 +47,7 @@ export const JwcTab: React.FC<JwcTabProps> = ({ actIndex, override, onNoticeView
     <div className="jwc-page">
       <div className="jwc-top-banner">
         <div className="jwc-top-inner">
-          <div className="jwc-logo">{isGunmu ? '棍母棍母' : '上海交通大学教务处'}</div>
+          <div className="jwc-logo">{isGunmu ? '棍母棍母' : '海上浇透大学教务处'}</div>
           <div className="jwc-nav-links">
             <span>{isGunmu ? '棍母' : '首页'}</span>
             <span>{isGunmu ? '棍母棍母' : '通知公告'}</span>

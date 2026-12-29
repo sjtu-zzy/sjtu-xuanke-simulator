@@ -388,7 +388,7 @@ export const COURSES: Course[] = [
         initialEnrolled: 22,
         botDemand: 2.6,
         botSpeed: 1.5,
-        language: '中文',
+        language: '双语',
         symbol: '●',
         review: {
           rating: 4.9,
@@ -825,7 +825,7 @@ export const COURSES: Course[] = [
         initialEnrolled: 35,
         botDemand: 2.4,
         botSpeed: 1.1,
-        language: '中文',
+        language: '日语/中文',
         symbol: '◇',
         review: {
           rating: 4.9,

@@ -81,8 +81,11 @@ export default function App() {
   const [phase, setPhase] = useState<RoundPhase>('start');
   const [activeTab, setActiveTab] = useState<BrowserTabId>('xuanke');
   const [hasSecondXuankeTab, setHasSecondXuankeTab] = useState(false);
-  const [tab1LoggedIn, setTab1LoggedIn] = useState(false);
-  const [tab1Kickout, setTab1Kickout] = useState(false);
+  const [loggedInTab, setLoggedInTab] = useState<'none' | 'xuanke' | 'xuanke2'>('none');
+  const [kickedTabs, setKickedTabs] = useState<{ xuanke: boolean; xuanke2: boolean }>({
+    xuanke: false,
+    xuanke2: false,
+  });
 
   const [devToolsOpen, setDevToolsOpen] = useState(false);
   const [jwcOverride, setJwcOverride] = useState<JwcOverride>({ preset: 'none' });
@@ -99,6 +102,7 @@ export default function App() {
   const [toast, setToast] = useState<{ type: 'info' | 'success' | 'error'; text: string } | null>(
     null
   );
+  const [sysToast, setSysToast] = useState<{ title: string; body: string } | null>(null);
   const [chaos, setChaos] = useState<ChaosState>({ type: 'none' });
   const [crashAttempts, setCrashAttempts] = useState(0);
   const [crashSeconds, setCrashSeconds] = useState(0);
@@ -114,13 +118,27 @@ export default function App() {
   const [speedrunTimeLeft, setSpeedrunTimeLeft] = useState<number | null>(null);
 
   const clickTimesRef = useRef<number[]>([]);
+  const phaseGenRef = useRef(0);
+  const enrolledCountsRef = useRef(enrolledCounts);
+  const enrollmentsRef = useRef(enrollments);
+  const handleBrowserReloadRef = useRef<() => void>(() => {});
 
-  // Global F12 toggles mock Chrome DevTools panel
+  enrolledCountsRef.current = enrolledCounts;
+  enrollmentsRef.current = enrollments;
+
+  const hasActiveSession =
+    loggedInTab === 'xuanke' || (loggedInTab === 'xuanke2' && hasSecondXuankeTab);
+
+  // Global F12 toggles mock Chrome DevTools panel; F5 reloads active tab in-app
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'F12' && phase !== 'start' && phase !== 'result') {
+      if (phase === 'start' || phase === 'result') return;
+      if (e.key === 'F12') {
         e.preventDefault();
         setDevToolsOpen((v) => !v);
+      } else if (e.key === 'F5') {
+        e.preventDefault();
+        handleBrowserReloadRef.current();
       }
     };
     window.addEventListener('keydown', onKey);
@@ -128,27 +146,37 @@ export default function App() {
   }, [phase]);
 
   const flashTransition = useCallback((text: string, cb: () => void) => {
+    const gen = ++phaseGenRef.current;
     setTransitionText(text);
     window.setTimeout(() => {
+      if (phaseGenRef.current !== gen) return;
       cb();
-      window.setTimeout(() => setTransitionText(null), 500);
+      window.setTimeout(() => {
+        if (phaseGenRef.current !== gen) return;
+        setTransitionText(null);
+      }, 500);
     }, 550);
   }, []);
 
   const startSimulation = useCallback(() => {
+    phaseGenRef.current += 1;
     setActiveTab('xuanke');
     setHasSecondXuankeTab(false);
-    setTab1LoggedIn(false);
-    setTab1Kickout(false);
+    setLoggedInTab('none');
+    setKickedTabs({ xuanke: false, xuanke2: false });
     setDevToolsOpen(false);
     setJwcOverride({ preset: 'none' });
     setJwcActIndex(1);
     setJwcUnread(false);
-    setEnrolledCounts(createInitialCounts(mode));
+    const initialCounts = createInitialCounts(mode);
+    setEnrolledCounts(initialCounts);
+    enrolledCountsRef.current = initialCounts;
     setHiddenFullSections(new Set());
     setEnrollments([]);
+    enrollmentsRef.current = [];
     setStats(createEmptyStats());
     setToast(null);
+    setSysToast(null);
     setChaos({ type: 'none' });
     setCrashAttempts(0);
     setCrashSeconds(0);
@@ -157,6 +185,7 @@ export default function App() {
     setLotteryModal(null);
     setDropTargetId(null);
     setShowTimetableModal(false);
+    setTransitionText(null);
     clickTimesRef.current = [];
 
     if (mode === 'story') {
@@ -172,17 +201,18 @@ export default function App() {
 
   // Act 3 clock: 20:44:55 -> 20:45:00
   useEffect(() => {
-    if (phase !== 'story_2045_crash' || !tab1LoggedIn) return;
+    if (phase !== 'story_2045_crash' || !hasActiveSession) return;
     if (crashSeconds >= 5) return;
     const id = window.setTimeout(() => setCrashSeconds((s) => s + 1), 1000);
     return () => window.clearTimeout(id);
-  }, [phase, tab1LoggedIn, crashSeconds]);
+  }, [phase, hasActiveSession, crashSeconds]);
 
   // Speedrun timer
   useEffect(() => {
     if (phase !== 'speedrun_countdown' && phase !== 'speedrun_live') return;
-    if (!tab1LoggedIn || speedrunTimeLeft === null) return;
+    if (!hasActiveSession || speedrunTimeLeft === null) return;
     if (speedrunTimeLeft <= 0) {
+      phaseGenRef.current += 1;
       if (phase === 'speedrun_countdown') {
         setPhase('speedrun_live');
         setSpeedrunTimeLeft(90);
@@ -197,11 +227,11 @@ export default function App() {
       1000
     );
     return () => window.clearTimeout(id);
-  }, [phase, tab1LoggedIn, speedrunTimeLeft]);
+  }, [phase, hasActiveSession, speedrunTimeLeft]);
 
   // Bot activity
   useEffect(() => {
-    if (!tab1LoggedIn) return;
+    if (!hasActiveSession) return;
     const isLottery =
       phase === 'story_haixuan' || phase === 'story_re_haixuan_1' || phase === 'story_re_haixuan_2';
     const isLive = phase === 'story_final_grab' || phase === 'speedrun_live';
@@ -230,7 +260,7 @@ export default function App() {
       });
     }, isLive ? 1400 : 1800);
     return () => window.clearInterval(id);
-  }, [phase, tab1LoggedIn, hiddenFullSections]);
+  }, [phase, hasActiveSession, hiddenFullSections]);
 
   // Rate-limit countdown
   useEffect(() => {
@@ -272,8 +302,10 @@ export default function App() {
       action();
       return;
     }
+    const gen = phaseGenRef.current;
     setChaos({ type: 'ajax_loading', message });
     window.setTimeout(() => {
+      if (phaseGenRef.current !== gen) return;
       if (isLiveGrab && Math.random() < failChance) {
         setStats((s) => ({ ...s, crashCount: s.crashCount + 1 }));
         if (Math.random() < 0.55) {
@@ -297,6 +329,7 @@ export default function App() {
   };
 
   const triggerStoryCrashStep = () => {
+    const gen = phaseGenRef.current;
     const nextAttempt = crashAttempts + 1;
     setCrashAttempts(nextAttempt);
     setStats((s) => ({ ...s, crashCount: s.crashCount + 1 }));
@@ -309,10 +342,15 @@ export default function App() {
     });
 
     window.setTimeout(() => {
+      if (phaseGenRef.current !== gen) return;
       if (nextAttempt >= 3) {
         setCrashNoticePublished(true);
         setJwcActIndex(3);
         setJwcUnread(true);
+        setSysToast({
+          title: '海上浇透大学教务处',
+          body: '发布新通知：关于抢选暂停的紧急通知 — 点击查看',
+        });
         setChaos({
           type: 'chrome_error',
           code: 'ERR_EMPTY_RESPONSE',
@@ -336,7 +374,7 @@ export default function App() {
       return;
     }
 
-    const conflict = enrollments.some((e) => {
+    const conflict = enrollmentsRef.current.some((e) => {
       if (e.courseId === course.id) return false;
       const f = findSection(e.sectionId);
       return f ? hasTimeOverlap(f.section, section) : false;
@@ -352,21 +390,41 @@ export default function App() {
     withRealisticAjax(
       isLottery ? '正在提交选课请求，请稍候...' : '正在选课，请稍候...',
       () => {
-        const cur = enrolledCounts[section.id] ?? section.initialEnrolled;
+        const latestEnrollments = enrollmentsRef.current;
+        if (latestEnrollments.some((e) => e.courseId === course.id)) {
+          setToast({ type: 'error', text: '您已选过该课程！' });
+          return;
+        }
+        const latestConflict = latestEnrollments.some((e) => {
+          const f = findSection(e.sectionId);
+          return f ? hasTimeOverlap(f.section, section) : false;
+        });
+        if (latestConflict) {
+          setToast({ type: 'error', text: '与已选课程存在时间冲突！' });
+          return;
+        }
+        const cur = enrolledCountsRef.current[section.id] ?? section.initialEnrolled;
         if (!isLottery && cur >= section.capacity) {
           setToast({ type: 'error', text: `该教学班人数已满（${cur}/${section.capacity}）！` });
           return;
         }
-        setEnrolledCounts((prev) => ({ ...prev, [section.id]: cur + 1 }));
-        setEnrollments((prev) => [
+        const nextCounts = { ...enrolledCountsRef.current, [section.id]: cur + 1 };
+        enrolledCountsRef.current = nextCounts;
+        setEnrolledCounts((prev) => ({
           ...prev,
+          [section.id]: (prev[section.id] ?? section.initialEnrolled) + 1,
+        }));
+        const nextEnrollments: Enrollment[] = [
+          ...latestEnrollments,
           {
             sectionId: section.id,
             courseId: course.id,
             status: isLottery ? 'pending' : 'enrolled',
             round: phase,
           },
-        ]);
+        ];
+        enrollmentsRef.current = nextEnrollments;
+        setEnrollments(nextEnrollments);
         setToast({
           type: 'success',
           text: isLottery ? '已选入志愿，等待筛选。' : '选课成功！',
@@ -449,6 +507,7 @@ export default function App() {
 
   const handleTaskbarAction = () => {
     setToast(null);
+    setSysToast(null);
     if (phase === 'story_haixuan') {
       runLottery(
         '海选筛选结果',
@@ -461,7 +520,7 @@ export default function App() {
       flashTransition('2026年12月29日  15:50', () => {
         setChaos({ type: 'none' });
         setPhase('story_repair_window');
-        setActiveTab('xuanke');
+        setActiveTab(loggedInTab === 'xuanke2' && hasSecondXuankeTab ? 'xuanke2' : 'xuanke');
       });
     } else if (phase === 'story_repair_window') {
       if (!adjustNoticePublished) {
@@ -474,7 +533,7 @@ export default function App() {
       } else {
         flashTransition('2026年12月29日  18:00', () => {
           setPhase('story_re_haixuan_1');
-          setActiveTab('xuanke');
+          setActiveTab(loggedInTab === 'xuanke2' && hasSecondXuankeTab ? 'xuanke2' : 'xuanke');
         });
       }
     } else if (phase === 'story_re_haixuan_1') {
@@ -494,6 +553,7 @@ export default function App() {
         false
       );
     } else if (phase === 'story_final_grab' || phase === 'speedrun_live') {
+      phaseGenRef.current += 1;
       setStats((s) => ({ ...s, endTime: Date.now() }));
       setPhase('result');
     }
@@ -504,9 +564,10 @@ export default function App() {
       setJwcOverride({ preset: 'none' });
       return;
     }
-    if (activeTab !== 'xuanke') return;
+    if (activeTab !== 'xuanke' && activeTab !== 'xuanke2') return;
     if (checkRateLimit()) return;
-    if (phase === 'story_2045_crash' && tab1LoggedIn) {
+    const isTabLoggedIn = loggedInTab === activeTab;
+    if (phase === 'story_2045_crash' && isTabLoggedIn) {
       if (crashSeconds >= 5) {
         triggerStoryCrashStep();
       } else {
@@ -519,6 +580,19 @@ export default function App() {
       () => setToast(null),
       phase === 'story_final_grab' || phase === 'speedrun_live'
     );
+  };
+  handleBrowserReloadRef.current = handleBrowserReload;
+
+  const handleLogin = (target: 'xuanke' | 'xuanke2') => {
+    const other: 'xuanke' | 'xuanke2' = target === 'xuanke' ? 'xuanke2' : 'xuanke';
+    if (loggedInTab === other) {
+      setKickedTabs((prev) => ({ ...prev, [target]: false, [other]: true }));
+      setStats((s) => ({ ...s, kickoutCount: s.kickoutCount + 1 }));
+    } else {
+      setKickedTabs((prev) => ({ ...prev, [target]: false }));
+    }
+    setLoggedInTab(target);
+    setChaos({ type: 'none' });
   };
 
   const getClock = () => {
@@ -550,7 +624,7 @@ export default function App() {
   };
 
   const getTaskbarAction = (): { label?: string; disabled?: boolean } => {
-    if (!tab1LoggedIn) return {};
+    if (!hasActiveSession) return {};
     switch (phase) {
       case 'story_haixuan':
         return { label: '快进到 12/24 海选放榜 ▶' };
@@ -598,6 +672,7 @@ export default function App() {
         enrollments={enrollments}
         stats={stats}
         onRestart={(m) => {
+          phaseGenRef.current += 1;
           setMode(m);
           setPhase('start');
         }}
@@ -607,15 +682,20 @@ export default function App() {
 
   const clock = getClock();
   const tbAction = getTaskbarAction();
+  const gunmuMode = jwcOverride.preset === 'gunmu';
   const currentUrl =
     activeTab === 'community'
       ? URL_MAP.community
       : activeTab === 'jwc'
       ? URL_MAP.jwc
       : activeTab === 'xuanke2'
-      ? URL_MAP.xuanke
-      : !tab1LoggedIn
-      ? tab1Kickout
+      ? loggedInTab !== 'xuanke2'
+        ? kickedTabs.xuanke2
+          ? URL_MAP.kickout
+          : URL_MAP.login
+        : URL_MAP.xuanke
+      : loggedInTab !== 'xuanke'
+      ? kickedTabs.xuanke
         ? URL_MAP.kickout
         : URL_MAP.login
       : URL_MAP.xuanke;
@@ -623,9 +703,52 @@ export default function App() {
   const xuankeTitle =
     chaos.type === 'chrome_error' && activeTab === 'xuanke'
       ? 'i.sjtu.edu.cn'
-      : !tab1LoggedIn
-      ? '上海交通大学教学信息服务网'
+      : loggedInTab !== 'xuanke'
+      ? '海上浇透大学教学信息服务网'
       : '自主选课';
+
+  const renderXuankeTab = (tabKey: 'xuanke' | 'xuanke2') => (
+    <>
+      {loggedInTab !== tabKey ? (
+        <JAccountPage
+          studentId={profile.studentId}
+          isKickout={kickedTabs[tabKey]}
+          onLogin={() => handleLogin(tabKey)}
+        />
+      ) : (
+        <CoursePortal
+          courses={COURSES}
+          profile={profile}
+          phase={phase}
+          enrolledCounts={enrolledCounts}
+          hiddenFullSections={hiddenFullSections}
+          enrollments={enrollments}
+          toast={toast}
+          onSelect={handleSelect}
+          onRequestDrop={(id) => setDropTargetId(id)}
+          onOpenTimetableModal={() => setShowTimetableModal(true)}
+          onLazyExpand={(cb) => {
+            if (lagLevel >= 1) {
+              withRealisticAjax('正在加载...', cb, false);
+            } else {
+              cb();
+            }
+          }}
+        />
+      )}
+      <ChaosOverlay
+        state={chaos}
+        onRetryCrash={() => {
+          if (chaos.type === 'chrome_error' && chaos.isStoryCrash) {
+            triggerStoryCrashStep();
+          } else {
+            setChaos({ type: 'none' });
+          }
+        }}
+        onDismissCrash={() => setChaos({ type: 'none' })}
+      />
+    </>
+  );
 
   const dropInfo = dropTargetId ? findSection(dropTargetId) : null;
 
@@ -639,6 +762,7 @@ export default function App() {
         url={currentUrl}
         isLoading={chaos.type === 'browser_hang'}
         devToolsOpen={devToolsOpen}
+        gunmuMode={gunmuMode}
         onSelectTab={(t) => {
           setActiveTab(t);
           if (t === 'jwc') setJwcUnread(false);
@@ -646,9 +770,9 @@ export default function App() {
         onOpenSecondXuankeTab={() => {
           setHasSecondXuankeTab(true);
           setActiveTab('xuanke2');
-          if (tab1LoggedIn) {
-            setTab1LoggedIn(false);
-            setTab1Kickout(true);
+          if (loggedInTab === 'xuanke') {
+            setLoggedInTab('xuanke2');
+            setKickedTabs({ xuanke: true, xuanke2: false });
             setStats((s) => ({ ...s, kickoutCount: s.kickoutCount + 1 }));
           }
         }}
@@ -669,68 +793,9 @@ export default function App() {
           />
         }
       >
-        {activeTab === 'xuanke' && (
-          <>
-            {!tab1LoggedIn ? (
-              <JAccountPage
-                isKickout={tab1Kickout}
-                onLogin={() => {
-                  setTab1LoggedIn(true);
-                  setTab1Kickout(false);
-                }}
-              />
-            ) : (
-              <CoursePortal
-                courses={COURSES}
-                profile={profile}
-                phase={phase}
-                enrolledCounts={enrolledCounts}
-                hiddenFullSections={hiddenFullSections}
-                enrollments={enrollments}
-                toast={toast}
-                crashPhaseOpened={crashSeconds >= 5}
-                onSelect={handleSelect}
-                onRequestDrop={(id) => setDropTargetId(id)}
-                onOpenTimetableModal={() => setShowTimetableModal(true)}
-                onLazyExpand={(cb) => {
-                  if (lagLevel >= 1) {
-                    withRealisticAjax('正在加载...', cb, false);
-                  } else {
-                    cb();
-                  }
-                }}
-              />
-            )}
-            <ChaosOverlay
-              state={chaos}
-              onRetryCrash={() => {
-                if (chaos.type === 'chrome_error' && chaos.isStoryCrash) {
-                  triggerStoryCrashStep();
-                } else {
-                  setChaos({ type: 'none' });
-                }
-              }}
-              onDismissCrash={() => setChaos({ type: 'none' })}
-            />
-          </>
-        )}
+        {activeTab === 'xuanke' && renderXuankeTab('xuanke')}
 
-        {activeTab === 'xuanke2' && (
-          <CoursePortal
-            courses={COURSES}
-            profile={profile}
-            phase={phase}
-            enrolledCounts={enrolledCounts}
-            hiddenFullSections={hiddenFullSections}
-            enrollments={enrollments}
-            toast={{ type: 'info', text: '已在当前标签页登录（原标签页已被踢下线）。' }}
-            crashPhaseOpened={crashSeconds >= 5}
-            onSelect={handleSelect}
-            onRequestDrop={(id) => setDropTargetId(id)}
-            onOpenTimetableModal={() => setShowTimetableModal(true)}
-            onLazyExpand={(cb) => cb()}
-          />
-        )}
+        {activeTab === 'xuanke2' && renderXuankeTab('xuanke2')}
 
         {activeTab === 'community' && <CommunityTab courses={COURSES} />}
 
@@ -746,15 +811,58 @@ export default function App() {
       <WindowsTaskbar
         clockDate={clock.date}
         clockTime={clock.time}
+        gunmuMode={gunmuMode}
         actionLabel={tbAction.label}
         actionDisabled={tbAction.disabled}
         onAction={handleTaskbarAction}
         onOpenTutorial={mode === 'story' ? () => setTutorialStep(0) : undefined}
-        onBackToStart={() => setPhase('start')}
+        onBackToStart={() => {
+          phaseGenRef.current += 1;
+          setSysToast(null);
+          setPhase('start');
+        }}
         speedrunSecondsLeft={
           phase === 'speedrun_countdown' || phase === 'speedrun_live' ? speedrunTimeLeft : null
         }
       />
+
+      {sysToast && (
+        <div
+          className="win-sys-toast"
+          role="button"
+          tabIndex={0}
+          onClick={() => {
+            setSysToast(null);
+            setChaos({ type: 'none' });
+            setActiveTab('jwc');
+            setJwcUnread(false);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              setSysToast(null);
+              setChaos({ type: 'none' });
+              setActiveTab('jwc');
+              setJwcUnread(false);
+            }
+          }}
+        >
+          <div className="win-sys-toast-content">
+            <div className="win-sys-toast-title">{sysToast.title}</div>
+            <div className="win-sys-toast-body">{sysToast.body}</div>
+          </div>
+          <button
+            type="button"
+            className="win-sys-toast-close"
+            aria-label="关闭通知"
+            onClick={(e) => {
+              e.stopPropagation();
+              setSysToast(null);
+            }}
+          >
+            ×
+          </button>
+        </div>
+      )}
 
       {transitionText && (
         <div className="time-transition-screen">
@@ -784,7 +892,7 @@ export default function App() {
             setLotteryModal(null);
             const apply = () => {
               setPhase(nextPhase);
-              setActiveTab('xuanke');
+              setActiveTab(loggedInTab === 'xuanke2' && hasSecondXuankeTab ? 'xuanke2' : 'xuanke');
               if (nextPhase === 'story_2045_crash') {
                 setCrashAttempts(0);
                 setCrashSeconds(0);
@@ -792,7 +900,10 @@ export default function App() {
               }
             };
             if (nextTransition) flashTransition(nextTransition, apply);
-            else apply();
+            else {
+              phaseGenRef.current += 1;
+              apply();
+            }
           }}
         />
       )}
