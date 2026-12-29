@@ -3,7 +3,6 @@ import React from 'react';
 interface WindowsTaskbarProps {
   clockDate: string;
   clockTime: string;
-  gunmuMode?: boolean;
   actionLabel?: string;
   actionDisabled?: boolean;
   onAction?: () => void;
@@ -15,7 +14,6 @@ interface WindowsTaskbarProps {
 export const WindowsTaskbar: React.FC<WindowsTaskbarProps> = ({
   clockDate,
   clockTime,
-  gunmuMode = false,
   actionLabel,
   actionDisabled,
   onAction,
@@ -58,8 +56,8 @@ export const WindowsTaskbar: React.FC<WindowsTaskbarProps> = ({
           返回开始页
         </button>
         <div className="taskbar-clock">
-          <div>{gunmuMode ? '棍母棍母' : clockTime}</div>
-          <div>{gunmuMode ? '棍母棍母' : clockDate}</div>
+          <div>{clockTime}</div>
+          <div>{clockDate}</div>
         </div>
       </div>
     </footer>

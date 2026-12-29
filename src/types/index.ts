@@ -110,7 +110,6 @@ export interface NoticeItem {
 }
 
 export interface JwcOverride {
-  preset: 'none' | 'potato' | 'runaway' | 'gunmu';
   customTitle?: string;
   customBody?: string;
 }

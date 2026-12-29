@@ -21,44 +21,35 @@ export const JwcTab: React.FC<JwcTabProps> = ({ actIndex, override, onNoticeView
   const activeNotice: NoticeItem | null =
     notices.find((n) => n.id === selectedId) ?? notices[0] ?? null;
 
-  const isGunmu = override.preset === 'gunmu';
-  const displayTitle = isGunmu
-    ? '棍母棍母棍母棍母棍母棍'
-    : override.customTitle?.trim()
+  const displayTitle = override.customTitle?.trim()
     ? override.customTitle
     : activeNotice?.title ?? '';
 
-  const displayParagraphs = isGunmu
-    ? [
-        '棍母 棍母 棍母 棍母 棍母 棍母 棍母 棍母 棍母 棍母 棍母 棍母 棍母 棍母 棍母 棍母',
-        '棍母 棍母 棍母 棍母 棍母 棍母 棍母 棍母 棍母 棍母',
-      ]
-    : override.customBody?.trim() && activeNotice
-    ? [override.customBody, ...activeNotice.paragraphs.slice(1)]
-    : activeNotice?.paragraphs ?? [];
+  const displayParagraphs =
+    override.customBody?.trim() && activeNotice
+      ? [override.customBody, ...activeNotice.paragraphs.slice(1)]
+      : activeNotice?.paragraphs ?? [];
 
-  const displayDate =
-    override.preset === 'runaway' ? '2077-06-07' : activeNotice?.date ?? '';
-  const displaySignDate =
-    override.preset === 'runaway' ? '2077年6月7日' : isGunmu ? '棍母棍母棍母' : activeNotice?.signDate ?? '';
-  const displaySigner = isGunmu ? '棍母棍' : activeNotice?.signer ?? '教务处';
+  const displayDate = activeNotice?.date ?? '';
+  const displaySignDate = activeNotice?.signDate ?? '';
+  const displaySigner = activeNotice?.signer ?? '教务处';
 
   return (
     <div className="jwc-page">
       <div className="jwc-top-banner">
         <div className="jwc-top-inner">
-          <div className="jwc-logo">{isGunmu ? '棍母棍母' : '海上浇透大学教务处'}</div>
+          <div className="jwc-logo">海上浇透大学教务处</div>
           <div className="jwc-nav-links">
-            <span>{isGunmu ? '棍母' : '首页'}</span>
-            <span>{isGunmu ? '棍母棍母' : '通知公告'}</span>
-            <span>{isGunmu ? '棍母棍母' : '教学管理'}</span>
+            <span>首页</span>
+            <span>通知公告</span>
+            <span>教学管理</span>
           </div>
         </div>
       </div>
 
       <div className="jwc-layout">
         <aside className="jwc-sidebar">
-          <div className="jwc-side-hdr">{isGunmu ? '棍母' : '面向学生的通知'}</div>
+          <div className="jwc-side-hdr">面向学生的通知</div>
           <ul>
             {notices.map((n) => (
               <li
@@ -69,8 +60,8 @@ export const JwcTab: React.FC<JwcTabProps> = ({ actIndex, override, onNoticeView
                   onNoticeViewed(n.id);
                 }}
               >
-                <div className="jwc-li-title">{isGunmu ? '棍母棍母棍母棍' : n.title}</div>
-                <div className="jwc-li-date">{isGunmu ? '棍母' : n.date}</div>
+                <div className="jwc-li-title">{n.title}</div>
+                <div className="jwc-li-date">{n.date}</div>
               </li>
             ))}
           </ul>
@@ -84,11 +75,9 @@ export const JwcTab: React.FC<JwcTabProps> = ({ actIndex, override, onNoticeView
           ) : (
             <>
               <div className="notice-redline">
-                <span>{isGunmu ? '棍母棍母棍母棍' : '面向学生的通知'}</span>
+                <span>面向学生的通知</span>
                 <span style={{ fontSize: 12, fontWeight: 400, color: '#666' }}>
-                  {isGunmu
-                    ? '棍母棍母 -> 棍母棍母 -> 棍母'
-                    : '当前位置：首页 -> 面向学生的通知 -> 正文'}
+                  当前位置：首页 -&gt; 面向学生的通知 -&gt; 正文
                 </span>
               </div>
 
@@ -112,7 +101,7 @@ export const JwcTab: React.FC<JwcTabProps> = ({ actIndex, override, onNoticeView
                 </p>
               ))}
 
-              {!isGunmu && activeNotice.tableRows && override.preset === 'none' && (
+              {activeNotice.tableRows && !override.customBody?.trim() && (
                 <table className="jwc-table">
                   <thead>
                     <tr>

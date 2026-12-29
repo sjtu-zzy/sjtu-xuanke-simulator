@@ -10,7 +10,6 @@ interface BrowserChromeProps {
   url: string;
   isLoading: boolean;
   devToolsOpen: boolean;
-  gunmuMode?: boolean;
   highlightReload?: boolean;
   onSelectTab: (tab: BrowserTabId) => void;
   onOpenSecondXuankeTab: () => void;
@@ -32,7 +31,6 @@ export const BrowserChrome: React.FC<BrowserChromeProps> = ({
   url,
   isLoading,
   devToolsOpen,
-  gunmuMode = false,
   highlightReload = false,
   onSelectTab,
   onOpenSecondXuankeTab,
@@ -52,8 +50,8 @@ export const BrowserChrome: React.FC<BrowserChromeProps> = ({
           className={`chrome-tab ${activeTab === 'xuanke' ? 'active' : ''}`}
           onClick={() => onSelectTab('xuanke')}
         >
-          <span className="chrome-favicon sjtu">{gunmuMode ? '棍' : 'S'}</span>
-          <span className="chrome-tab-text">{gunmuMode ? '棍母棍母' : xuankeTabTitle}</span>
+          <span className="chrome-favicon sjtu">S</span>
+          <span className="chrome-tab-text">{xuankeTabTitle}</span>
         </button>
 
         <button
@@ -61,8 +59,8 @@ export const BrowserChrome: React.FC<BrowserChromeProps> = ({
           className={`chrome-tab ${activeTab === 'community' ? 'active' : ''}`}
           onClick={() => onSelectTab('community')}
         >
-          <span className="chrome-favicon plus">{gunmuMode ? '棍' : 'C'}</span>
-          <span className="chrome-tab-text">{gunmuMode ? '棍母棍母' : 'SJTU选课社区'}</span>
+          <span className="chrome-favicon plus">C</span>
+          <span className="chrome-tab-text">SJTU选课社区</span>
         </button>
 
         <button
@@ -70,8 +68,8 @@ export const BrowserChrome: React.FC<BrowserChromeProps> = ({
           className={`chrome-tab ${activeTab === 'jwc' ? 'active' : ''}`}
           onClick={() => onSelectTab('jwc')}
         >
-          <span className="chrome-favicon jwc">{gunmuMode ? '棍' : '教'}</span>
-          <span className="chrome-tab-text">{gunmuMode ? '棍母棍母' : '海上浇透大学教务处'}</span>
+          <span className="chrome-favicon jwc">教</span>
+          <span className="chrome-tab-text">海上浇透大学教务处</span>
           {jwcUnread && <span className="chrome-tab-dot" />}
         </button>
 
@@ -81,8 +79,8 @@ export const BrowserChrome: React.FC<BrowserChromeProps> = ({
             className={`chrome-tab ${activeTab === 'xuanke2' ? 'active' : ''}`}
             onClick={() => onSelectTab('xuanke2')}
           >
-            <span className="chrome-favicon sjtu">{gunmuMode ? '棍' : 'S'}</span>
-            <span className="chrome-tab-text">{gunmuMode ? '棍母棍母' : xuanke2TabTitle}</span>
+            <span className="chrome-favicon sjtu">S</span>
+            <span className="chrome-tab-text">{xuanke2TabTitle}</span>
             <span
               className="chrome-tab-close"
               onClick={(e) => {
@@ -133,9 +131,7 @@ export const BrowserChrome: React.FC<BrowserChromeProps> = ({
 
         <div className="chrome-omnibox">
           <span className="chrome-lock">🔒</span>
-          <span className="chrome-url">
-            {gunmuMode ? '棍母棍母棍母棍母棍母棍母棍母棍母棍母棍母' : url}
-          </span>
+          <span className="chrome-url">{url}</span>
         </div>
 
         <button

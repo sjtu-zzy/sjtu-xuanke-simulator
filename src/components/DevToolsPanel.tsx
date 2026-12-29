@@ -1,6 +1,5 @@
 import React from 'react';
 import { JwcOverride } from '../types';
-import { DEVTOOLS_PRESETS } from '../data/notices';
 
 interface DevToolsPanelProps {
   override: JwcOverride;
@@ -42,7 +41,6 @@ export const DevToolsPanel: React.FC<DevToolsPanelProps> = ({
               onChange={(e) =>
                 onChange({
                   ...override,
-                  preset: 'none',
                   customTitle: e.target.value,
                 })
               }
@@ -59,7 +57,6 @@ export const DevToolsPanel: React.FC<DevToolsPanelProps> = ({
               onChange={(e) =>
                 onChange({
                   ...override,
-                  preset: 'none',
                   customBody: e.target.value,
                 })
               }
@@ -72,48 +69,12 @@ export const DevToolsPanel: React.FC<DevToolsPanelProps> = ({
         </div>
 
         <div className="devtools-console">
-          <div className="dt-console-title">&gt; 快捷 DOM 替换脚本</div>
+          <div className="dt-console-title">&gt; Console</div>
           <div className="dt-preset-btns">
             <button
               type="button"
-              onClick={() =>
-                onChange({
-                  preset: 'potato',
-                  customTitle: DEVTOOLS_PRESETS.potato.title,
-                  customBody: DEVTOOLS_PRESETS.potato.body,
-                })
-              }
-            >
-              applyPotatoServer()
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                onChange({
-                  preset: 'runaway',
-                  customTitle: DEVTOOLS_PRESETS.runaway.title,
-                  customBody: DEVTOOLS_PRESETS.runaway.body,
-                })
-              }
-            >
-              apply2077Runaway()
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                onChange({
-                  preset: 'gunmu',
-                  customTitle: '棍母棍母棍母棍母棍母棍',
-                  customBody: '棍母 棍母 棍母 棍母 棍母 棍母 棍母 棍母 棍母 棍母 棍母 棍母',
-                })
-              }
-            >
-              applyGunmuMode()
-            </button>
-            <button
-              type="button"
               className="dt-reset"
-              onClick={() => onChange({ preset: 'none', customTitle: '', customBody: '' })}
+              onClick={() => onChange({ customTitle: '', customBody: '' })}
             >
               location.reload() 还原
             </button>

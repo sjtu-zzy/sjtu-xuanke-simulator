@@ -151,7 +151,7 @@ export default function App() {
   });
 
   const [devToolsOpen, setDevToolsOpen] = useState(false);
-  const [jwcOverride, setJwcOverride] = useState<JwcOverride>({ preset: 'none' });
+  const [jwcOverride, setJwcOverride] = useState<JwcOverride>({ customTitle: '', customBody: '' });
   const [jwcActIndex, setJwcActIndex] = useState(1);
   const [jwcUnread, setJwcUnread] = useState(false);
 
@@ -297,7 +297,7 @@ export default function App() {
     setLoggedInTab('none');
     setKickedTabs({ xuanke: false, xuanke2: false });
     setDevToolsOpen(false);
-    setJwcOverride({ preset: 'none' });
+    setJwcOverride({ customTitle: '', customBody: '' });
     setJwcActIndex(1);
     setJwcUnread(false);
     const initialCounts = createInitialCounts(mode);
@@ -1106,7 +1106,7 @@ export default function App() {
 
   const handleBrowserReload = () => {
     if (activeTab === 'jwc') {
-      setJwcOverride({ preset: 'none' });
+      setJwcOverride({ customTitle: '', customBody: '' });
       return;
     }
     if (activeTab !== 'xuanke' && activeTab !== 'xuanke2') return;
@@ -1342,7 +1342,6 @@ export default function App() {
 
   const clock = getClock();
   const tbAction = getTaskbarAction();
-  const gunmuMode = jwcOverride.preset === 'gunmu';
   const currentUrl =
     activeTab === 'community'
       ? URL_MAP.community
@@ -1449,7 +1448,6 @@ export default function App() {
         url={currentUrl}
         isLoading={isCurrentTabHanging}
         devToolsOpen={devToolsOpen}
-        gunmuMode={gunmuMode}
         highlightReload={shouldHighlightReload}
         onSelectTab={(t) => {
           setActiveTab(t);
@@ -1519,7 +1517,6 @@ export default function App() {
       <WindowsTaskbar
         clockDate={clock.date}
         clockTime={clock.time}
-        gunmuMode={gunmuMode}
         actionLabel={tbAction.label}
         actionDisabled={tbAction.disabled}
         onAction={handleTaskbarAction}
