@@ -10,6 +10,7 @@ interface BrowserChromeProps {
   isLoading: boolean;
   devToolsOpen: boolean;
   gunmuMode?: boolean;
+  highlightReload?: boolean;
   onSelectTab: (tab: BrowserTabId) => void;
   onOpenSecondXuankeTab: () => void;
   onCloseSecondXuankeTab: () => void;
@@ -28,6 +29,7 @@ export const BrowserChrome: React.FC<BrowserChromeProps> = ({
   isLoading,
   devToolsOpen,
   gunmuMode = false,
+  highlightReload = false,
   onSelectTab,
   onOpenSecondXuankeTab,
   onCloseSecondXuankeTab,
@@ -114,7 +116,7 @@ export const BrowserChrome: React.FC<BrowserChromeProps> = ({
           </button>
           <button
             type="button"
-            className="chrome-icon-btn"
+            className={`chrome-icon-btn ${highlightReload && !isLoading ? 'pulse-reload' : ''}`}
             onClick={onReload}
             title="重新加载"
             aria-label="重新加载"

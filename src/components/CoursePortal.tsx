@@ -11,6 +11,8 @@ import { SelectedDrawer } from './SelectedDrawer';
 
 type PortalTab = 'major' | 'ethnic' | 'intl' | 'pe' | 'gened' | 'public';
 
+export type CrashPortalMode = 'not_open' | 'frozen_portal' | 'blank_loading' | 'stale_empty';
+
 interface CoursePortalProps {
   courses: Course[];
   profile: StudentProfile;
@@ -19,6 +21,9 @@ interface CoursePortalProps {
   hiddenFullSections: Set<string>;
   enrollments: Enrollment[];
   toast: { type: 'info' | 'success' | 'error'; text: string } | null;
+  crashPortalMode?: CrashPortalMode;
+  portalFrozen?: boolean;
+  onCrashPortalInteract?: (action: 'select' | 'tab' | 'filter' | 'expand') => void;
   onSelect: (course: Course, section: Section) => void;
   onRequestDrop: (sectionId: string) => void;
   onOpenTimetableModal: () => void;
@@ -87,13 +92,22 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
   hiddenFullSections,
   enrollments,
   toast,
+  crashPortalMode = 'not_open',
+  portalFrozen = false,
+  onCrashPortalInteract,
   onSelect,
   onRequestDrop,
   onOpenTimetableModal,
   onLazyExpand,
 }) => {
   const isRepair = phase === 'story_repair_window';
+  const isCrashPhase = phase === 'story_2045_crash';
   const [activeTab, setActiveTab] = useState<PortalTab>('major');
+  const [frozenClickingId, setFrozenClickingId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setFrozenClickingId(null);
+  }, [phase, crashPortalMode, portalFrozen]);
 
   useEffect(() => {
     if (isRepair && activeTab === 'major') {
@@ -193,6 +207,10 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
   }, 0);
 
   const handleToggleCourse = (id: string) => {
+    if (isCrashPhase) {
+      onCrashPortalInteract?.('expand');
+      return;
+    }
     if (collapsed[id]) {
       onLazyExpand(() => setCollapsed((prev) => ({ ...prev, [id]: false })));
     } else {
@@ -200,7 +218,27 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
     }
   };
 
+  const handleSwitchTab = (tab: PortalTab) => {
+    if (isCrashPhase) {
+      onCrashPortalInteract?.('tab');
+      return;
+    }
+    setActiveTab(tab);
+  };
+
+  const handleFilterInteract = (cb: () => void) => {
+    if (isCrashPhase) {
+      onCrashPortalInteract?.('filter');
+      return;
+    }
+    cb();
+  };
+
   const handleReset = () => {
+    if (isCrashPhase) {
+      onCrashPortalInteract?.('filter');
+      return;
+    }
     setDraftQuery('');
     setAppliedQuery('');
     setGenEdFilter('all');
@@ -210,8 +248,8 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
     setLangFilter('all');
   };
 
-  // Authentic "不属于选课阶段" screen throughout the 20:45 crash phase until reload triggers crash
-  if (phase === 'story_2045_crash') {
+  // Authentic "不属于选课阶段" screen when Act 3 has not yet loaded the portal
+  if (isCrashPhase && crashPortalMode === 'not_open') {
     return (
       <div className="zf-page">
         <div className="zf-red-hdr">
@@ -231,7 +269,7 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
   }
 
   return (
-    <div className="zf-page">
+    <div className={`zf-page ${portalFrozen ? 'zf-portal-frozen' : ''}`}>
       {/* 纯净交大红顶栏：仅保留原版文字与用户名 */}
       <div className="zf-red-hdr">
         <div className="zf-red-hdr-left">
@@ -260,7 +298,7 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
             <button
               type="button"
               className={`zf-tab ${activeTab === 'major' ? 'active' : ''}`}
-              onClick={() => setActiveTab('major')}
+              onClick={() => handleSwitchTab('major')}
             >
               主修课程
             </button>
@@ -268,35 +306,35 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
           <button
             type="button"
             className={`zf-tab ${activeTab === 'ethnic' ? 'active' : ''}`}
-            onClick={() => setActiveTab('ethnic')}
+            onClick={() => handleSwitchTab('ethnic')}
           >
             民族生课程
           </button>
           <button
             type="button"
             className={`zf-tab ${activeTab === 'intl' ? 'active' : ''}`}
-            onClick={() => setActiveTab('intl')}
+            onClick={() => handleSwitchTab('intl')}
           >
             留学生及港澳台生
           </button>
           <button
             type="button"
             className={`zf-tab ${activeTab === 'pe' ? 'active' : ''}`}
-            onClick={() => setActiveTab('pe')}
+            onClick={() => handleSwitchTab('pe')}
           >
             板块课(体育（4）)
           </button>
           <button
             type="button"
             className={`zf-tab ${activeTab === 'gened' ? 'active' : ''}`}
-            onClick={() => setActiveTab('gened')}
+            onClick={() => handleSwitchTab('gened')}
           >
             通识课
           </button>
           <button
             type="button"
             className={`zf-tab ${activeTab === 'public' ? 'active' : ''}`}
-            onClick={() => setActiveTab('public')}
+            onClick={() => handleSwitchTab('public')}
           >
             公共选修课
           </button>
@@ -312,13 +350,13 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
               value={draftQuery}
               onChange={(e) => setDraftQuery(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter') setAppliedQuery(draftQuery);
+                if (e.key === 'Enter') handleFilterInteract(() => setAppliedQuery(draftQuery));
               }}
             />
             <button
               type="button"
               className="btn-zf-query"
-              onClick={() => setAppliedQuery(draftQuery)}
+              onClick={() => handleFilterInteract(() => setAppliedQuery(draftQuery))}
             >
               查询
             </button>
@@ -336,7 +374,7 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
                     key={m}
                     type="button"
                     className={`zf-tag-opt ${genEdFilter === m ? 'active' : ''}`}
-                    onClick={() => setGenEdFilter(m)}
+                    onClick={() => handleFilterInteract(() => setGenEdFilter(m))}
                   >
                     {m === 'all' ? '全部' : m}
                   </button>
@@ -357,7 +395,7 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
                   key={String(v)}
                   type="button"
                   className={`zf-tag-opt ${dayFilter === v ? 'active' : ''}`}
-                  onClick={() => setDayFilter(v)}
+                  onClick={() => handleFilterInteract(() => setDayFilter(v))}
                 >
                   {label}
                 </button>
@@ -374,7 +412,7 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
                   key={v}
                   type="button"
                   className={`zf-tag-opt ${availFilter === v ? 'active' : ''}`}
-                  onClick={() => setAvailFilter(v)}
+                  onClick={() => handleFilterInteract(() => setAvailFilter(v))}
                 >
                   {label}
                 </button>
@@ -390,7 +428,7 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
                   key={v}
                   type="button"
                   className={`zf-tag-opt ${conflictFilter === v ? 'active' : ''}`}
-                  onClick={() => setConflictFilter(v)}
+                  onClick={() => handleFilterInteract(() => setConflictFilter(v))}
                 >
                   {label}
                 </button>
@@ -407,7 +445,7 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
                   key={v}
                   type="button"
                   className={`zf-tag-opt ${langFilter === v ? 'active' : ''}`}
-                  onClick={() => setLangFilter(v)}
+                  onClick={() => handleFilterInteract(() => setLangFilter(v))}
                 >
                   {label}
                 </button>
@@ -419,7 +457,14 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
         {toast && <div className={`zf-inline-toast ${toast.type}`}>{toast.text}</div>}
 
         {/* 正方浅绿色手风琴课程列表（无任何评分标签，保持纯净） */}
-        {visibleCourses.length === 0 ? (
+        {isCrashPhase && crashPortalMode === 'blank_loading' ? (
+          <div className="zf-empty-box zf-inline-loading">
+            <span className="zf-inline-spinner" />
+            <span>正在加载课程数据，请稍候...</span>
+          </div>
+        ) : isCrashPhase && crashPortalMode === 'stale_empty' ? (
+          <div className="zf-empty-box">该类型无可选课程！</div>
+        ) : visibleCourses.length === 0 ? (
           <div className="zf-empty-box">该类型无可选课程！</div>
         ) : (
           visibleCourses.map((course) => {
@@ -521,12 +566,21 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
                                     className="zf-op-btn pick"
                                     disabled={
                                       phase === 'speedrun_countdown' ||
-                                      (!isLotteryRound && isFull) ||
-                                      sameCoursePicked
+                                      (!isCrashPhase && !isLotteryRound && isFull) ||
+                                      sameCoursePicked ||
+                                      (isCrashPhase && frozenClickingId === section.id)
                                     }
-                                    onClick={() => onSelect(course, section)}
+                                    onClick={() => {
+                                      if (isCrashPhase) {
+                                        if (portalFrozen) return;
+                                        setFrozenClickingId(section.id);
+                                        onCrashPortalInteract?.('select');
+                                        return;
+                                      }
+                                      onSelect(course, section);
+                                    }}
                                   >
-                                    选课
+                                    {isCrashPhase && frozenClickingId === section.id ? '选课中...' : '选课'}
                                   </button>
                                 )}
                               </td>

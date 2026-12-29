@@ -6,7 +6,13 @@ export type ChaosState =
   | { type: 'browser_hang'; statusText: string }
   | {
       type: 'chrome_error';
-      code: 'ERR_EMPTY_RESPONSE' | 'ERR_CONNECTION_RESET';
+      code: 'ERR_EMPTY_RESPONSE' | 'ERR_CONNECTION_RESET' | 'ERR_TIMED_OUT';
+      isStoryCrash: boolean;
+    }
+  | {
+      type: 'gateway_error';
+      status: 502 | 503 | 504;
+      title: string;
       isStoryCrash: boolean;
     }
   | { type: 'rate_limit'; secondsLeft: number };
@@ -63,9 +69,25 @@ export const ChaosOverlay: React.FC<ChaosOverlayProps> = ({
     );
   }
 
+  if (state.type === 'gateway_error') {
+    return (
+      <div className="nginx-err-page">
+        <h1>
+          {state.status} {state.title}
+        </h1>
+        <hr />
+        <div className="nginx-err-sig">nginx/1.24.0</div>
+      </div>
+    );
+  }
+
   if (state.type === 'chrome_error') {
     const desc =
-      state.code === 'ERR_EMPTY_RESPONSE' ? '未发送任何数据。' : '连接已重置。';
+      state.code === 'ERR_EMPTY_RESPONSE'
+        ? '未发送任何数据。'
+        : state.code === 'ERR_CONNECTION_RESET'
+        ? '连接已重置。'
+        : '响应时间过长。';
     return (
       <div className="chrome-err-full">
         <div className="chrome-error-real">

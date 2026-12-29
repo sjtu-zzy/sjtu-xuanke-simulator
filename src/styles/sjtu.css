@@ -1950,3 +1950,77 @@ select {
 .win-sys-toast-close:hover {
   color: #fff;
 }
+
+/* Minimal nginx 502 / 503 / 504 error page */
+.nginx-err-page {
+  position: absolute;
+  inset: 0;
+  background: #fff;
+  color: #000;
+  z-index: 240;
+  padding: 20px 18px;
+  text-align: center;
+  font-family: "Times New Roman", Times, serif;
+}
+
+.nginx-err-page h1 {
+  margin: 0 0 18px;
+  font-size: 32px;
+  font-weight: 700;
+}
+
+.nginx-err-page hr {
+  border: none;
+  border-top: 1px solid #999;
+  margin: 0 0 10px;
+}
+
+.nginx-err-sig {
+  font-size: 13px;
+  color: #000;
+}
+
+/* Frozen frontend state */
+.zf-portal-frozen,
+.zf-portal-frozen button {
+  cursor: wait !important;
+}
+
+.zf-portal-frozen .zf-op-btn:disabled {
+  opacity: 0.65;
+}
+
+/* Inline Zhengfang loading box */
+.zf-inline-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 46px 16px;
+  color: #555;
+}
+
+.zf-inline-spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid #d1d5db;
+  border-top-color: #6b7280;
+  border-radius: 50%;
+  animation: spin 0.75s linear infinite;
+}
+
+/* Subtle reload hint ring when stuck on frozen/gateway screen */
+.chrome-icon-btn.pulse-reload {
+  box-shadow: 0 0 0 2px rgba(26, 115, 232, 0.55);
+  color: #1a73e8;
+  animation: reloadPulse 1.4s ease-in-out infinite;
+}
+
+@keyframes reloadPulse {
+  0%, 100% {
+    box-shadow: 0 0 0 2px rgba(26, 115, 232, 0.35);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(26, 115, 232, 0.7);
+  }
+}
