@@ -55,6 +55,8 @@ const shuffle = <T,>(arr: T[]): T[] => {
   return copy;
 };
 
+const rollNoticeTargetSec = () => 5 + 75 + Math.floor(Math.random() * 41);
+
 const buildCrashDeck = (guaranteeEarlyVaried = false): CrashOutcome[] => {
   const all: CrashOutcome[] = [
     'frozen_portal',
@@ -176,6 +178,7 @@ export default function App() {
   const phaseGenRef = useRef(0);
   const crashReqGenRef = useRef(0);
   const crashDeckRef = useRef<CrashOutcome[]>([]);
+  const crashNoticeTargetSecRef = useRef<number>(95);
   const enrolledCountsRef = useRef(enrolledCounts);
   const enrollmentsRef = useRef(enrollments);
   const activeTabRef = useRef(activeTab);
@@ -200,6 +203,7 @@ export default function App() {
   const resetAct3State = useCallback(() => {
     crashReqGenRef.current += 1;
     crashDeckRef.current = [];
+    crashNoticeTargetSecRef.current = rollNoticeTargetSec();
     setCrashPortalMode('not_open');
     setPortalFrozen(false);
     setSessionDroppedTabs({ xuanke: false, xuanke2: false });
@@ -208,7 +212,14 @@ export default function App() {
     setCrashNoticePublished(false);
   }, []);
 
-  // Global F12 toggles mock Chrome DevTools panel; F5 reloads active tab in-app
+  // Auto-dismiss transient inline toasts (keep freeze warning visible while frozen)
+  useEffect(() => {
+    if (!toast || portalFrozen) return;
+    const id = window.setTimeout(() => setToast(null), 4500);
+    return () => window.clearTimeout(id);
+  }, [toast, portalFrozen]);
+
+  // Global F12 toggles mock Chrome DevTools panel; F5 reloads active tab in-app; Escape closes modals
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (phase === 'start' || phase === 'result') return;
@@ -217,12 +228,19 @@ export default function App() {
         setDevToolsOpen((v) => !v);
       } else if (e.key === 'F5') {
         e.preventDefault();
+        if (lotteryModal || showTimetableModal || dropTargetId) return;
         handleBrowserReloadRef.current();
+      } else if (e.key === 'Escape') {
+        if (dropTargetId) {
+          setDropTargetId(null);
+        } else if (showTimetableModal) {
+          setShowTimetableModal(false);
+        }
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [phase]);
+  }, [phase, lotteryModal, showTimetableModal, dropTargetId]);
 
   const flashTransition = useCallback((text: string, cb: () => void) => {
     const gen = ++phaseGenRef.current;
@@ -239,6 +257,10 @@ export default function App() {
 
   const startSimulation = useCallback(() => {
     phaseGenRef.current += 1;
+    setProfile((prev) => ({
+      name: prev.name.trim() || '张三',
+      studentId: prev.studentId.trim() || '525010910001',
+    }));
     setActiveTab('xuanke');
     setHasSecondXuankeTab(false);
     setLoggedInTab('none');
@@ -283,9 +305,15 @@ export default function App() {
     return () => window.clearInterval(id);
   }, [phase]);
 
-  // Act 3 time-driven emergency pause notice at 20:45:45 (crashSeconds >= 50)
+  // Act 3 time-driven emergency pause notice (randomized 1m15s - 1m55s after 20:45:00)
   useEffect(() => {
-    if (phase !== 'story_2045_crash' || crashSeconds < 50 || crashNoticePublished) return;
+    if (
+      phase !== 'story_2045_crash' ||
+      crashSeconds < crashNoticeTargetSecRef.current ||
+      crashNoticePublished
+    ) {
+      return;
+    }
     setCrashNoticePublished(true);
     setJwcActIndex(3);
     if (activeTabRef.current !== 'jwc') setJwcUnread(true);
@@ -379,9 +407,18 @@ export default function App() {
 
   const withRealisticAjax = (message: string, action: () => void, isLiveGrab = false) => {
     const jitter = () => {
-      if (lagLevel === 0) return 100 + Math.random() * 140;
-      if (lagLevel === 1) return Math.random() < 0.28 ? 1400 + Math.random() * 1200 : 320 + Math.random() * 480;
-      return Math.random() < 0.42 ? 2300 + Math.random() * 1400 : 700 + Math.random() * 900;
+      if (isLiveGrab) {
+        if (lagLevel === 0) return 240 + Math.random() * 280;
+        if (lagLevel === 1) {
+          return Math.random() < 0.38 ? 2400 + Math.random() * 1800 : 750 + Math.random() * 750;
+        }
+        return Math.random() < 0.5 ? 3400 + Math.random() * 2600 : 1400 + Math.random() * 1200;
+      }
+      if (lagLevel === 0) return 90 + Math.random() * 110;
+      if (lagLevel === 1) {
+        return Math.random() < 0.2 ? 900 + Math.random() * 600 : 220 + Math.random() * 260;
+      }
+      return Math.random() < 0.35 ? 1800 + Math.random() * 1200 : 550 + Math.random() * 450;
     };
     const delay = jitter();
     const failChance = isLiveGrab ? (lagLevel === 0 ? 0.04 : lagLevel === 1 ? 0.16 : 0.3) : 0;
@@ -434,7 +471,7 @@ export default function App() {
       statusText: statuses[Math.floor(Math.random() * statuses.length)],
     });
 
-    const delay = 1600 + Math.random() * 1800;
+    const delay = 3500 + Math.random() * 3000;
     window.setTimeout(() => {
       if (phaseGenRef.current !== gen || crashReqGenRef.current !== reqGen) return;
       if (crashNoticePublished && Math.random() < 0.5) {
@@ -491,6 +528,7 @@ export default function App() {
   };
 
   const handleCrashPortalInteract = (action: 'select' | 'tab' | 'filter' | 'expand') => {
+    if (chaos.type === 'rate_limit') return;
     if (phase !== 'story_2045_crash') return;
     if (portalFrozen) return;
     const gen = phaseGenRef.current;
@@ -506,11 +544,11 @@ export default function App() {
         window.setTimeout(() => {
           if (phaseGenRef.current !== gen || crashReqGenRef.current !== reqGen) return;
           setToast({ type: 'error', text: '页面无响应，请点击刷新按钮重试。' });
-        }, 2800);
+        }, 4500);
       } else if (r < 0.6) {
         // 请求超时
         setChaos({ type: 'ajax_loading', message: '正在选课，请稍候...' });
-        const delay = 2400 + Math.random() * 1400;
+        const delay = 3800 + Math.random() * 2400;
         window.setTimeout(() => {
           if (phaseGenRef.current !== gen || crashReqGenRef.current !== reqGen) return;
           setChaos({ type: 'none' });
@@ -520,7 +558,7 @@ export default function App() {
       } else if (r < 0.8) {
         // 点选课直接卡掉登录
         setChaos({ type: 'ajax_loading', message: '正在选课，请稍候...' });
-        const delay = 2000 + Math.random() * 1200;
+        const delay = 3800 + Math.random() * 2400;
         window.setTimeout(() => {
           if (phaseGenRef.current !== gen || crashReqGenRef.current !== reqGen) return;
           setChaos({ type: 'none' });
@@ -533,7 +571,7 @@ export default function App() {
       } else {
         // 点选课崩成 504 或 ERR_CONNECTION_RESET
         setChaos({ type: 'ajax_loading', message: '正在选课，请稍候...' });
-        const delay = 2000 + Math.random() * 1200;
+        const delay = 3800 + Math.random() * 2400;
         window.setTimeout(() => {
           if (phaseGenRef.current !== gen || crashReqGenRef.current !== reqGen) return;
           setStats((s) => ({ ...s, crashCount: s.crashCount + 1 }));
@@ -564,7 +602,7 @@ export default function App() {
         window.setTimeout(() => {
           if (phaseGenRef.current !== gen || crashReqGenRef.current !== reqGen) return;
           setToast({ type: 'error', text: '前端脚本无响应，请刷新页面' });
-        }, 2200);
+        }, 3400);
       } else {
         setChaos({ type: 'ajax_loading', message: '正在加载...' });
         window.setTimeout(() => {
@@ -572,7 +610,7 @@ export default function App() {
           setChaos({ type: 'none' });
           setStats((s) => ({ ...s, crashCount: s.crashCount + 1 }));
           setToast({ type: 'error', text: '加载失败：请求超时 (504)' });
-        }, 2200);
+        }, 3200 + Math.random() * 2000);
       }
     } else {
       setChaos({ type: 'ajax_loading', message: '正在加载课程数据...' });
@@ -580,11 +618,12 @@ export default function App() {
         if (phaseGenRef.current !== gen || crashReqGenRef.current !== reqGen) return;
         setChaos({ type: 'none' });
         setToast({ type: 'error', text: '接口超时，暂无数据返回' });
-      }, 1800);
+      }, 3200 + Math.random() * 2000);
     }
   };
 
   const handleSelect = (course: Course, section: Section) => {
+    if (chaos.type === 'rate_limit') return;
     if (checkRateLimit()) return;
     if (phase === 'story_repair_window') return;
     if (phase === 'story_2045_crash') {
@@ -654,11 +693,15 @@ export default function App() {
 
   const handleConfirmDrop = () => {
     if (!dropTargetId) return;
-    setEnrollments((prev) => prev.filter((e) => e.sectionId !== dropTargetId));
-    setEnrolledCounts((prev) => ({
-      ...prev,
-      [dropTargetId]: Math.max(0, (prev[dropTargetId] ?? 1) - 1),
-    }));
+    const nextEnrollments = enrollmentsRef.current.filter((e) => e.sectionId !== dropTargetId);
+    const nextCounts = {
+      ...enrolledCountsRef.current,
+      [dropTargetId]: Math.max(0, (enrolledCountsRef.current[dropTargetId] ?? 1) - 1),
+    };
+    enrollmentsRef.current = nextEnrollments;
+    enrolledCountsRef.current = nextCounts;
+    setEnrollments(nextEnrollments);
+    setEnrolledCounts(nextCounts);
     setStats((s) => ({ ...s, droppedCount: s.droppedCount + 1 }));
     setDropTargetId(null);
     setToast({ type: 'info', text: '退选成功。' });
@@ -788,6 +831,7 @@ export default function App() {
       return;
     }
     if (activeTab !== 'xuanke' && activeTab !== 'xuanke2') return;
+    if (chaos.type === 'rate_limit') return;
     if (checkRateLimit()) return;
     const isTabLoggedIn = loggedInTab === activeTab;
     if (phase === 'story_2045_crash') {
@@ -830,7 +874,7 @@ export default function App() {
           } else {
             setChaos({ type: 'none' });
           }
-        }, 1500 + Math.random() * 900);
+        }, 3000 + Math.random() * 2200);
       }
       return;
     }
@@ -884,7 +928,7 @@ export default function App() {
         setChaos({ type: 'none' });
         setPortalFrozen(false);
         setCrashPortalMode(Math.random() < 0.65 ? 'frozen_portal' : 'blank_loading');
-      }, 1600 + Math.random() * 1200);
+      }, 3200 + Math.random() * 2600);
       return;
     }
 
@@ -1023,6 +1067,15 @@ export default function App() {
       ? '海上浇透大学教学信息服务网'
       : '自主选课';
 
+  const xuanke2Title =
+    chaos.type === 'chrome_error' && activeTab === 'xuanke2'
+      ? 'i.sjtu.edu.cn'
+      : chaos.type === 'gateway_error' && activeTab === 'xuanke2'
+      ? `${chaos.status} ${chaos.title}`
+      : loggedInTab !== 'xuanke2'
+      ? '海上浇透大学教学信息服务网'
+      : '自主选课';
+
   const renderXuankeTab = (tabKey: 'xuanke' | 'xuanke2') => (
     <>
       {loggedInTab !== tabKey ? (
@@ -1079,6 +1132,7 @@ export default function App() {
         activeTab={activeTab}
         hasSecondXuankeTab={hasSecondXuankeTab}
         xuankeTabTitle={xuankeTitle}
+        xuanke2TabTitle={xuanke2Title}
         jwcUnread={jwcUnread}
         url={currentUrl}
         isLoading={chaos.type === 'browser_hang'}
@@ -1092,6 +1146,7 @@ export default function App() {
         onOpenSecondXuankeTab={() => {
           setHasSecondXuankeTab(true);
           setActiveTab('xuanke2');
+          if (chaos.type !== 'rate_limit') setChaos({ type: 'none' });
           if (loggedInTab === 'xuanke') {
             setLoggedInTab('xuanke2');
             setKickedTabs({ xuanke: true, xuanke2: false });
@@ -1100,6 +1155,7 @@ export default function App() {
         }}
         onCloseSecondXuankeTab={() => {
           setHasSecondXuankeTab(false);
+          if (loggedInTab === 'xuanke2') setLoggedInTab('none');
           if (activeTab === 'xuanke2') setActiveTab('xuanke');
         }}
         onReload={handleBrowserReload}
@@ -1251,6 +1307,7 @@ export default function App() {
               <PrintTimetableSheet
                 enrollments={enrollments}
                 profile={profile}
+                printDate={clock.date.replace(/\//g, '-')}
                 exported={timetableExported}
                 onExport={() => {
                   const items = enrollments
@@ -1259,7 +1316,14 @@ export default function App() {
                       return f ? { ...f, enrollment: e } : null;
                     })
                     .filter((x): x is NonNullable<typeof x> => x !== null);
-                  if (exportTimetablePng(items, profile)) {
+                  if (
+                    exportTimetablePng(
+                      items,
+                      profile,
+                      '2026-2027学年第2学期',
+                      clock.date.replace(/\//g, '-')
+                    )
+                  ) {
                     setTimetableExported(true);
                     setTimeout(() => setTimetableExported(false), 2000);
                   }

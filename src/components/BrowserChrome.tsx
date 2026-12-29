@@ -5,6 +5,7 @@ interface BrowserChromeProps {
   activeTab: BrowserTabId;
   hasSecondXuankeTab: boolean;
   xuankeTabTitle: string;
+  xuanke2TabTitle?: string;
   jwcUnread: boolean;
   url: string;
   isLoading: boolean;
@@ -24,6 +25,7 @@ export const BrowserChrome: React.FC<BrowserChromeProps> = ({
   activeTab,
   hasSecondXuankeTab,
   xuankeTabTitle,
+  xuanke2TabTitle = '自主选课',
   jwcUnread,
   url,
   isLoading,
@@ -76,7 +78,7 @@ export const BrowserChrome: React.FC<BrowserChromeProps> = ({
             onClick={() => onSelectTab('xuanke2')}
           >
             <span className="chrome-favicon sjtu">{gunmuMode ? '棍' : 'S'}</span>
-            <span className="chrome-tab-text">{gunmuMode ? '棍母棍母' : '自主选课'}</span>
+            <span className="chrome-tab-text">{gunmuMode ? '棍母棍母' : xuanke2TabTitle}</span>
             <span
               className="chrome-tab-close"
               onClick={(e) => {

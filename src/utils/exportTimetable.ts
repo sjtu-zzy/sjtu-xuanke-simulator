@@ -25,7 +25,8 @@ function wrapTextLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: nu
 export function exportTimetablePng(
   items: PrintCourseItem[],
   profile: StudentProfile,
-  semesterLabel = '2026-2027学年第2学期'
+  semesterLabel = '2026-2027学年第2学期',
+  printDate?: string
 ) {
   const dpr = 2;
   const W = 1280;
@@ -137,45 +138,79 @@ export function exportTimetablePng(
     ctx.fillText(band.label, left + colTimeW / 2, (y1 + y2) / 2);
   }
 
+  interface SlotEntry {
+    end: number;
+    title: string;
+    detail: string;
+  }
+  const slotGroups = new Map<string, SlotEntry[]>();
   for (const item of items) {
     const sym = item.section.symbol ?? item.course.symbol ?? '◇';
+    const courseTag = item.course.category === 'gened' ? '通识' : '主修';
     for (const slot of item.section.timeSlots) {
       if (slot.day < 1 || slot.day > 7) continue;
-      const bx = xDaysStart + (slot.day - 1) * dayW + 1;
-      const by = top + hdrH + (slot.start - 1) * rowH + 1;
-      const bw = dayW - 2;
-      const bh = (slot.end - slot.start + 1) * rowH - 2;
+      const key = `${slot.day}-${slot.start}`;
+      const list = slotGroups.get(key) ?? [];
+      list.push({
+        end: slot.end,
+        title: `${item.course.name}${sym}`,
+        detail: `(${slot.start}-${slot.end}节)${slot.weeks}/校区:${item.section.campus}/场地:${item.section.location}/教师:${item.section.teacher}/教学班:${item.section.sectionCode}/课程标记:${courseTag}/学分:${item.course.credits}`,
+      });
+      slotGroups.set(key, list);
+    }
+  }
 
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(bx, by, bw, bh);
-      ctx.strokeStyle = '#333333';
-      ctx.lineWidth = 0.6;
-      ctx.strokeRect(bx, by, bw, bh);
+  for (const [key, entries] of slotGroups.entries()) {
+    const [dayStr, startStr] = key.split('-');
+    const day = Number(dayStr);
+    const start = Number(startStr);
+    const maxEnd = Math.max(...entries.map((e) => e.end));
 
-      const textPad = 6;
-      const maxW = bw - textPad * 2;
+    const bx = xDaysStart + (day - 1) * dayW + 1;
+    const by = top + hdrH + (start - 1) * rowH + 1;
+    const bw = dayW - 2;
+    const bh = (maxEnd - start + 1) * rowH - 2;
+
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(bx, by, bw, bh);
+    ctx.strokeStyle = '#333333';
+    ctx.lineWidth = 0.6;
+    ctx.strokeRect(bx, by, bw, bh);
+
+    const textPad = 6;
+    const maxW = bw - textPad * 2;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+
+    let cy = by + 5;
+    entries.forEach((entry, idx) => {
+      if (idx > 0 && cy + 16 < by + bh - 3) {
+        ctx.strokeStyle = '#aaaaaa';
+        ctx.lineWidth = 0.5;
+        ctx.beginPath();
+        ctx.moveTo(bx + textPad, cy + 1);
+        ctx.lineTo(bx + bw - textPad, cy + 1);
+        ctx.stroke();
+        cy += 5;
+      }
       ctx.fillStyle = '#111111';
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'top';
-
-      let cy = by + 5;
       ctx.font = 'bold 12px "Microsoft YaHei", sans-serif';
-      const titleLines = wrapTextLines(ctx, `${item.course.name}${sym}`, maxW);
+      const titleLines = wrapTextLines(ctx, entry.title, maxW);
       for (const ln of titleLines.slice(0, 2)) {
+        if (cy + 13 > by + bh - 3) break;
         ctx.fillText(ln, bx + textPad, cy);
         cy += 14;
       }
 
       ctx.font = '10.5px "Microsoft YaHei", sans-serif';
       ctx.fillStyle = '#222222';
-      const detail = `(${slot.start}-${slot.end}节)${slot.weeks}/校区:${item.section.campus}/场地:${item.section.location}/教师:${item.section.teacher}/教学班:${item.section.sectionCode}/课程标记:主修/学分:${item.course.credits}`;
-      const detailLines = wrapTextLines(ctx, detail, maxW);
+      const detailLines = wrapTextLines(ctx, entry.detail, maxW);
       for (const ln of detailLines) {
         if (cy + 12 > by + bh - 3) break;
         ctx.fillText(ln, bx + textPad, cy);
         cy += 12;
       }
-    }
+    });
   }
 
   const fy = top + tableH + 26;
@@ -186,7 +221,9 @@ export function exportTimetablePng(
   ctx.fillText('○:实习  ★:上机  ☆:课程设计  ▲:其他  ◇:理论  ●:实验', left, fy);
 
   const now = new Date();
-  const dateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const dateStr =
+    printDate ||
+    `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   ctx.textAlign = 'right';
   ctx.fillText(`打印时间：${dateStr}`, right, fy);
 

@@ -121,6 +121,15 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
     }
   }, [phase]);
 
+  useEffect(() => {
+    if (phase === 'story_2045_crash' && crashPortalMode === 'frozen_portal') {
+      const firstMatch = courses.find((c) => c.category === activeTab);
+      setExpandedCourseId(firstMatch?.id ?? null);
+    } else {
+      setExpandedCourseId(null);
+    }
+  }, [phase, crashPortalMode, courses]);
+
   const [draftQuery, setDraftQuery] = useState('');
   const [appliedQuery, setAppliedQuery] = useState('');
   const [genEdFilter, setGenEdFilter] = useState<'all' | GenEdModule>('all');
@@ -128,7 +137,7 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
   const [availFilter, setAvailFilter] = useState<'all' | 'has' | 'none'>('all');
   const [conflictFilter, setConflictFilter] = useState<'all' | 'no'>('all');
   const [langFilter, setLangFilter] = useState<'all' | 'zh' | 'other'>('all');
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const [expandedCourseId, setExpandedCourseId] = useState<string | null>(null);
 
   const isLotteryRound =
     phase === 'story_haixuan' || phase === 'story_re_haixuan_1' || phase === 'story_re_haixuan_2';
@@ -211,10 +220,10 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
       onCrashPortalInteract?.('expand');
       return;
     }
-    if (collapsed[id]) {
-      onLazyExpand(() => setCollapsed((prev) => ({ ...prev, [id]: false })));
+    if (expandedCourseId === id) {
+      setExpandedCourseId(null);
     } else {
-      setCollapsed((prev) => ({ ...prev, [id]: true }));
+      onLazyExpand(() => setExpandedCourseId(id));
     }
   };
 
@@ -223,6 +232,7 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
       onCrashPortalInteract?.('tab');
       return;
     }
+    setExpandedCourseId(null);
     setActiveTab(tab);
   };
 
@@ -468,7 +478,7 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
           <div className="zf-empty-box">该类型无可选课程！</div>
         ) : (
           visibleCourses.map((course) => {
-            const isCollapsed = !!collapsed[course.id];
+            const isExpanded = expandedCourseId === course.id;
             const courseEnrollment = enrollments.find((e) => e.courseId === course.id);
             return (
               <div key={course.id} className="zf-course-panel">
@@ -482,10 +492,10 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
                       状态：{courseEnrollment ? '已选' : '未选'}
                     </span>
                   </div>
-                  <span className="zf-chevron-circle">{isCollapsed ? '⌄' : '⌃'}</span>
+                  <span className="zf-chevron-circle">{isExpanded ? '⌃' : '⌄'}</span>
                 </div>
 
-                {!isCollapsed && (
+                {isExpanded && (
                   <div className="table-scroll">
                     <table className="zf-real-table">
                       <thead>
@@ -603,7 +613,7 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
       <SelectedDrawer
         enrollments={enrollments}
         canDropEnrolled={canDropEnrolled}
-        readOnly={isRepair}
+        readOnly={isRepair || isCrashPhase}
         onRequestDrop={onRequestDrop}
         onOpenTimetableModal={onOpenTimetableModal}
       />

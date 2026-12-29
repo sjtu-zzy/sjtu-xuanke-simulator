@@ -129,6 +129,10 @@ export const CommunityTab: React.FC<CommunityTabProps> = ({ courses }) => {
               </div>
             ))}
           </div>
+        ) : entries.length === 0 ? (
+          <div className="zf-empty-box" style={{ background: '#fff', borderRadius: 6 }}>
+            未找到匹配的课程或教师，请尝试修改关键词或切换分类。
+          </div>
         ) : (
           <div className="cm-grid">
             {entries.map(({ course, section }) => {

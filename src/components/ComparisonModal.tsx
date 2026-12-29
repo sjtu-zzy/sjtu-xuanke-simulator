@@ -15,13 +15,19 @@ interface ComparisonModalProps {
 const DAYS = ['一', '二', '三', '四', '五'];
 
 function buildGridMap(list: Enrollment[]) {
-  const m = new Map<string, string>();
+  const m = new Map<string, string[]>();
   for (const e of list) {
     const f = findSection(e.sectionId);
     if (!f) continue;
+    const shortName = f.section.teacher.slice(0, 3);
     for (const slot of f.section.timeSlots) {
       for (let p = slot.start; p <= slot.end; p++) {
-        m.set(`${slot.day}-${p}`, f.section.teacher);
+        const key = `${slot.day}-${p}`;
+        const existing = m.get(key) ?? [];
+        if (!existing.includes(shortName)) {
+          existing.push(shortName);
+        }
+        m.set(key, existing);
       }
     }
   }
@@ -45,10 +51,11 @@ const MiniGrid: React.FC<{ list: Enrollment[]; cls: string }> = ({ list, cls }) 
           <tr key={p}>
             <td style={{ background: '#f5f7fa' }}>{p}</td>
             {[1, 2, 3, 4, 5].map((d) => {
-              const t = map.get(`${d}-${p}`);
+              const names = map.get(`${d}-${p}`);
+              const label = names ? names.join('/') : '';
               return (
-                <td key={d} className={t ? cls : ''} style={{ height: 18 }}>
-                  {t ? t.slice(0, 3) : ''}
+                <td key={d} className={label ? cls : ''} style={{ height: 18 }}>
+                  {label}
                 </td>
               );
             })}

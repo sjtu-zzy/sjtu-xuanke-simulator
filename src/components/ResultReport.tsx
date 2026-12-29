@@ -16,9 +16,10 @@ const DAY_LABELS = ['星期一', '星期二', '星期三', '星期四', '星期�
 export const PrintTimetableSheet: React.FC<{
   enrollments: Enrollment[];
   profile: StudentProfile;
+  printDate?: string;
   onExport?: () => void;
   exported?: boolean;
-}> = ({ enrollments, profile, onExport, exported }) => {
+}> = ({ enrollments, profile, printDate: printDateProp, onExport, exported }) => {
   const items = enrollments
     .map((e) => {
       const f = findSection(e.sectionId);
@@ -26,24 +27,41 @@ export const PrintTimetableSheet: React.FC<{
     })
     .filter((x): x is NonNullable<typeof x> => x !== null);
 
-  const startCellMap = new Map<string, { span: number; name: string; detail: string }>();
+  interface CellEntry {
+    end: number;
+    name: string;
+    detail: string;
+  }
+  const startCellMap = new Map<string, CellEntry[]>();
   const skipCells = new Set<string>();
   for (const item of items) {
     const sym = item.section.symbol ?? item.course.symbol ?? '◇';
+    const courseTag = item.course.category === 'gened' ? '通识' : '主修';
     for (const slot of item.section.timeSlots) {
-      startCellMap.set(`${slot.day}-${slot.start}`, {
-        span: slot.end - slot.start + 1,
+      const key = `${slot.day}-${slot.start}`;
+      const list = startCellMap.get(key) ?? [];
+      list.push({
+        end: slot.end,
         name: `${item.course.name}${sym}`,
-        detail: `(${slot.start}-${slot.end}节)${slot.weeks}/校区:${item.section.campus}/场地:${item.section.location}/教师:${item.section.teacher}/教学班:${item.section.sectionCode}/课程标记:主修/学分:${item.course.credits}`,
+        detail: `(${slot.start}-${slot.end}节)${slot.weeks}/校区:${item.section.campus}/场地:${item.section.location}/教师:${item.section.teacher}/教学班:${item.section.sectionCode}/课程标记:${courseTag}/学分:${item.course.credits}`,
       });
-      for (let p = slot.start + 1; p <= slot.end; p++) {
-        skipCells.add(`${slot.day}-${p}`);
-      }
+      startCellMap.set(key, list);
+    }
+  }
+
+  for (const [key, entries] of startCellMap.entries()) {
+    const [dStr, startStr] = key.split('-');
+    const start = Number(startStr);
+    const maxEnd = Math.max(...entries.map((e) => e.end));
+    for (let p = start + 1; p <= maxEnd; p++) {
+      skipCells.add(`${dStr}-${p}`);
     }
   }
 
   const today = new Date();
-  const printDate = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+  const printDate =
+    printDateProp ||
+    `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
   const bands: Record<number, { label: string; span: number }> = {
     1: { label: '上午', span: 4 },
     5: { label: '中午', span: 1 },
@@ -83,12 +101,20 @@ export const PrintTimetableSheet: React.FC<{
                   {[1, 2, 3, 4, 5, 6, 7].map((d) => {
                     const key = `${d}-${p}`;
                     if (skipCells.has(key)) return null;
-                    const cell = startCellMap.get(key);
-                    if (!cell) return <td key={d} />;
+                    const entries = startCellMap.get(key);
+                    if (!entries || entries.length === 0) return <td key={d} />;
+                    const maxSpan = Math.max(...entries.map((e) => e.end - p + 1));
                     return (
-                      <td key={d} rowSpan={cell.span} className="print-course-cell">
-                        <div className="print-course-name">{cell.name}</div>
-                        <div className="print-course-detail">{cell.detail}</div>
+                      <td key={d} rowSpan={maxSpan} className="print-course-cell">
+                        {entries.map((cell, idx) => (
+                          <div
+                            key={`${cell.name}-${idx}`}
+                            style={idx > 0 ? { marginTop: 4, paddingTop: 4, borderTop: '1px dashed #aaa' } : undefined}
+                          >
+                            <div className="print-course-name">{cell.name}</div>
+                            <div className="print-course-detail">{cell.detail}</div>
+                          </div>
+                        ))}
                       </td>
                     );
                   })}
@@ -139,8 +165,10 @@ export const ResultReport: React.FC<ResultReportProps> = ({
     items.some((x) => x.course.id === c.id)
   ).length;
 
+  const printDate = mode === 'story' ? '2026-12-31' : '2026-12-28';
+
   const handleExport = () => {
-    const ok = exportTimetablePng(items, profile);
+    const ok = exportTimetablePng(items, profile, '2026-2027学年第2学期', printDate);
     if (ok) {
       setExported(true);
       setTimeout(() => setExported(false), 2500);
@@ -168,6 +196,7 @@ export const ResultReport: React.FC<ResultReportProps> = ({
           <PrintTimetableSheet
             enrollments={enrollments}
             profile={profile}
+            printDate={printDate}
             onExport={handleExport}
             exported={exported}
           />
