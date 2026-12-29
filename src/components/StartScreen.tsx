@@ -74,7 +74,7 @@ export const StartScreen: React.FC<StartScreenProps> = ({
                 type="text"
                 value={profile.studentId}
                 onChange={(e) => onProfileChange({ ...profile, studentId: e.target.value })}
-                placeholder="如：525010910001"
+                placeholder="如：114514"
               />
             </div>
           </div>

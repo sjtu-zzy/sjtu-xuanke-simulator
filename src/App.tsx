@@ -138,7 +138,7 @@ interface LotteryModalData {
 export default function App() {
   const [mode, setMode] = useState<GameMode>('story');
   const [lagLevel, setLagLevel] = useState<LagLevel>(1);
-  const [profile, setProfile] = useState<StudentProfile>({ name: '张三', studentId: '525010910001' });
+  const [profile, setProfile] = useState<StudentProfile>({ name: '张三', studentId: '114514' });
   const [enableTutorial, setEnableTutorial] = useState(true);
 
   const [phase, setPhase] = useState<RoundPhase>('start');
@@ -290,7 +290,7 @@ export default function App() {
     phaseGenRef.current += 1;
     setProfile((prev) => ({
       name: prev.name.trim() || '张三',
-      studentId: prev.studentId.trim() || '525010910001',
+      studentId: prev.studentId.trim() || '114514',
     }));
     setActiveTab('xuanke');
     setHasSecondXuankeTab(false);

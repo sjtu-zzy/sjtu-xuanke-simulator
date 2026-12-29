@@ -58,7 +58,7 @@ export function exportTimetablePng(
 
   ctx.font = '14px "Microsoft YaHei", "PingFang SC", sans-serif';
   ctx.textAlign = 'right';
-  ctx.fillText(`学号：${profile.studentId || '525010910001'}`, right, 36);
+  ctx.fillText(`学号：${profile.studentId || '114514'}`, right, 36);
 
   const top = 62;
   const hdrH = 34;

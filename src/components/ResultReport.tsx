@@ -74,7 +74,7 @@ export const PrintTimetableSheet: React.FC<{
       <div className="print-sheet-hdr">
         <span>2026-2027学年第2学期</span>
         <strong className="print-sheet-title">{profile.name || '张三'}课表</strong>
-        <span>学号：{profile.studentId || '525010910001'}</span>
+        <span>学号：{profile.studentId || '114514'}</span>
       </div>
       <div className="table-scroll">
         <table className="print-table">
