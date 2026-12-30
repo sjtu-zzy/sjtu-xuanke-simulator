@@ -61,11 +61,11 @@ export function computeScriptTickMetrics(config: ScriptConfig): ScriptTickMetric
   const intervalMs = Math.max(20, Math.min(2000, Math.round(config.intervalMs || 1000)));
   const qps = Number(((threads * 1000) / intervalMs).toFixed(1));
   const retryMult = config.autoRetry ? 1.25 : 0.85;
-  const captchaMult = config.bypassCaptcha ? 1.35 : 0.9;
+  const captchaMult = config.bypassCaptcha ? 1.55 : 0.85;
 
   // Scaled for an exciting per-second simulation loop
-  const loadDelta = Math.max(0.5, Math.min(34, (qps * 0.085 + threads * 0.14) * retryMult));
-  const riskDelta = Math.max(0.3, Math.min(38, (qps * 0.055 + threads * 0.12) * captchaMult));
+  const loadDelta = Math.max(0.5, Math.min(34, (qps * 0.08 + threads * 0.13) * retryMult));
+  const riskDelta = Math.max(0.3, Math.min(42, (qps * 0.075 + threads * 0.16) * captchaMult));
   const banChance =
     qps >= 80 ? 0.48 : qps >= 30 ? 0.24 : qps >= 10 ? 0.08 : 0.01;
 

@@ -3103,8 +3103,8 @@ select {
 .script-term-win {
   left: 16px;
   bottom: 44px;
-  width: 820px;
-  height: 490px;
+  width: 760px;
+  height: 480px;
   background: #0f172a;
   border: 1px solid #334155;
   color: #e2e8f0;
@@ -3141,7 +3141,7 @@ select {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 380px 1fr;
+  grid-template-columns: 355px 1fr;
 }
 
 @media (max-width: 780px) {
@@ -3191,7 +3191,7 @@ select {
 .script-form-scroll {
   flex: 1;
   overflow-y: auto;
-  padding: 10px 12px;
+  padding: 10px 12px 16px;
   display: grid;
   gap: 10px;
   align-content: start;
@@ -3476,7 +3476,7 @@ select {
   right: 16px;
   bottom: 44px;
   width: 360px;
-  height: 470px;
+  height: 424px;
   background: #f5f5f5;
   border: 1px solid #d1d5db;
 }
@@ -3656,10 +3656,10 @@ select {
 
 /* ================= Notepad Window (选课计划.txt) ================= */
 .notepad-win {
-  right: 390px;
-  bottom: 44px;
-  width: 340px;
-  height: 360px;
+  right: 16px;
+  top: 72px;
+  width: 360px;
+  height: 248px;
   background: #fff;
   border: 1px solid #b4bcc4;
 }
