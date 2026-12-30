@@ -1,4 +1,5 @@
 import { Course, Enrollment, Section, StudentProfile } from '../types';
+import { buildMergedDayTimetableBlocks, TimetableSlotItem } from './schedule';
 
 export interface PrintCourseItem {
   course: Course;
@@ -138,38 +139,31 @@ export function exportTimetablePng(
     ctx.fillText(band.label, left + colTimeW / 2, (y1 + y2) / 2);
   }
 
-  interface SlotEntry {
-    end: number;
-    title: string;
-    detail: string;
-  }
-  const slotGroups = new Map<string, SlotEntry[]>();
+  const rawSlots: TimetableSlotItem[] = [];
   for (const item of items) {
     const sym = item.section.symbol ?? item.course.symbol ?? '◇';
     const courseTag = item.course.category === 'gened' ? '通识' : '主修';
     for (const slot of item.section.timeSlots) {
       if (slot.day < 1 || slot.day > 7) continue;
-      const key = `${slot.day}-${slot.start}`;
-      const list = slotGroups.get(key) ?? [];
-      list.push({
+      rawSlots.push({
+        day: slot.day,
+        start: slot.start,
         end: slot.end,
         title: `${item.course.name}${sym}`,
         detail: `(${slot.start}-${slot.end}节)${slot.weeks}/校区:${item.section.campus}/场地:${item.section.location}/教师:${item.section.teacher}/教学班:${item.section.sectionCode}/课程标记:${courseTag}/学分:${item.course.credits}`,
       });
-      slotGroups.set(key, list);
     }
   }
 
-  for (const [key, entries] of slotGroups.entries()) {
-    const [dayStr, startStr] = key.split('-');
-    const day = Number(dayStr);
-    const start = Number(startStr);
-    const maxEnd = Math.max(...entries.map((e) => e.end));
+  const mergedBlocks = buildMergedDayTimetableBlocks(rawSlots);
+
+  for (const block of mergedBlocks) {
+    const { day, start, end, entries } = block;
 
     const bx = xDaysStart + (day - 1) * dayW + 1;
     const by = top + hdrH + (start - 1) * rowH + 1;
     const bw = dayW - 2;
-    const bh = (maxEnd - start + 1) * rowH - 2;
+    const bh = (end - start + 1) * rowH - 2;
 
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(bx, by, bw, bh);

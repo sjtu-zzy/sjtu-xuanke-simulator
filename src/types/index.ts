@@ -79,7 +79,19 @@ export interface ScriptConfig {
   targetSectionIds: string[];
   autoRetry: boolean;
   bypassCaptcha: boolean;
+  scheduledStart?: boolean;
+  useProxyPool?: boolean;
+  ocrAccuracy?: number;
 }
+
+export interface ScriptRunStats {
+  ok: number;
+  rateLimited: number;
+  timeout: number;
+  total: number;
+}
+
+export type CampusEventId = 'capacity_expand' | 'wifi_drop' | 'newyear_countdown';
 
 export interface ScriptLogEntry {
   id: string;
@@ -189,6 +201,8 @@ export interface SavedSessionState {
   role?: PlayerRole;
   goalId?: ChallengeGoalId;
   notepadText?: string;
+  wishlistSectionIds?: string[];
+  capacityOverrides?: Record<string, number>;
   profile: StudentProfile;
   enableTutorial: boolean;
   phase: RoundPhase;
@@ -217,4 +231,5 @@ export interface GameStats {
   serverMeltdowns?: number;
   caughtByWaf?: boolean;
   snipedFromChat?: number;
+  wifiRecovered?: number;
 }

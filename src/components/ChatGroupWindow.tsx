@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChatMessage, Course } from '../types';
+import { getEffectiveCapacity } from '../utils/campusEvents';
 import { useDraggableWindow } from '../utils/useDraggableWindow';
 
 const QUICK_REPLIES = [
@@ -13,6 +14,8 @@ interface ChatGroupWindowProps {
   messages: ChatMessage[];
   courses: Course[];
   enrolledCounts: Record<string, number>;
+  capacityOverrides?: Record<string, number>;
+  enrolledCourseIds?: Set<string>;
   onSendMessage: (text: string) => void;
   onJumpToPortal: (sectionId?: string) => void;
   onClose: () => void;
@@ -24,6 +27,8 @@ export const ChatGroupWindow: React.FC<ChatGroupWindowProps> = ({
   messages,
   courses,
   enrolledCounts,
+  capacityOverrides,
+  enrolledCourseIds,
   onSendMessage,
   onJumpToPortal,
   onClose,
@@ -46,14 +51,18 @@ export const ChatGroupWindow: React.FC<ChatGroupWindowProps> = ({
   });
 
   const sectionMap = useMemo(() => {
-    const map = new Map<string, { capacity: number; initialEnrolled: number }>();
+    const map = new Map<string, { courseId: string; capacity: number; initialEnrolled: number }>();
     for (const c of courses) {
       for (const s of c.sections) {
-        map.set(s.id, { capacity: s.capacity, initialEnrolled: s.initialEnrolled });
+        map.set(s.id, {
+          courseId: c.id,
+          capacity: getEffectiveCapacity(s, capacityOverrides),
+          initialEnrolled: s.initialEnrolled,
+        });
       }
     }
     return map;
-  }, [courses]);
+  }, [courses, capacityOverrides]);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: 'end' });
@@ -103,6 +112,10 @@ export const ChatGroupWindow: React.FC<ChatGroupWindowProps> = ({
             const cur = meta ? enrolledCounts[m.intelSectionId] ?? meta.initialEnrolled : 0;
             const remain = meta ? Math.max(0, meta.capacity - cur) : 0;
             const soldOut = !meta || remain <= 0;
+            const alreadyEnrolledCourse = Boolean(
+              meta && enrolledCourseIds?.has(meta.courseId)
+            );
+            const disabled = soldOut || alreadyEnrolledCourse;
             return (
               <div key={m.id} className="chat-msg-row">
                 <div className="chat-avatar" style={{ background: m.color }}>
@@ -113,21 +126,29 @@ export const ChatGroupWindow: React.FC<ChatGroupWindowProps> = ({
                     <span className="chat-sender">{m.sender}</span>
                     <span className="chat-time">{m.time}</span>
                   </div>
-                  <div className={`chat-intel-card ${soldOut ? 'sold-out' : ''}`}>
+                  <div className={`chat-intel-card ${disabled ? 'sold-out' : ''}`}>
                     <div className="chat-intel-top">
                       <span className="chat-intel-badge">⚡ 实时退课捡漏情报</span>
-                      <span className={`chat-intel-seat ${soldOut ? 'empty' : 'avail'}`}>
-                        {soldOut ? '已被抢光' : `余 ${remain} 席`}
+                      <span className={`chat-intel-seat ${disabled ? 'empty' : 'avail'}`}>
+                        {alreadyEnrolledCourse
+                          ? '已选该课'
+                          : soldOut
+                          ? '已被抢光'
+                          : `余 ${remain} 席`}
                       </span>
                     </div>
                     <div className="chat-intel-text">{m.text}</div>
                     <button
                       type="button"
                       className="chat-intel-btn"
-                      disabled={soldOut}
+                      disabled={disabled}
                       onClick={() => onJumpToPortal(m.intelSectionId)}
                     >
-                      {soldOut ? '名额已被抢走' : '切回选课页抢座 →'}
+                      {alreadyEnrolledCourse
+                        ? '已选入该课程'
+                        : soldOut
+                        ? '名额已被抢走'
+                        : '切回选课页抢座 →'}
                     </button>
                   </div>
                 </div>

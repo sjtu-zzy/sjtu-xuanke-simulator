@@ -8,6 +8,8 @@ import {
   StudentProfile,
 } from '../types';
 import { CHALLENGE_GOALS } from '../data/challenges';
+import { ALL_ENDINGS_CATALOG } from '../utils/achievements';
+import { PlayerCollectionState } from '../utils/collection';
 
 const PHASE_LABELS: Record<string, string> = {
   story_haixuan: '12/16 海选',
@@ -36,6 +38,8 @@ interface StartScreenProps {
   savedSession?: SavedSessionState | null;
   onResumeSaved?: () => void;
   onClearSaved?: () => void;
+  collection?: PlayerCollectionState;
+  onOpenCollection?: () => void;
   onStart: () => void;
 }
 
@@ -55,17 +59,32 @@ export const StartScreen: React.FC<StartScreenProps> = ({
   savedSession = null,
   onResumeSaved,
   onClearSaved,
+  collection,
+  onOpenCollection,
   onStart,
 }) => {
+  const unlockedEndings = collection
+    ? ALL_ENDINGS_CATALOG.filter((e) => Boolean(collection.unlockedEndings[e.id])).length
+    : 0;
+
   return (
     <div className="start-shell">
       <div className="start-card">
         <div className="start-hero">
           <div className="start-crest">SJTU</div>
-          <div>
+          <div style={{ flex: 1, minWidth: 0 }}>
             <h1>SJTU 抢课模拟器</h1>
             <p>1:1 仿真 2026-2027 春季学期选课全流程：海选、放榜、20:45 炸服、修复窗口期、两次海选与跨年夜抢选。</p>
           </div>
+          {onOpenCollection && (
+            <button
+              type="button"
+              className="start-collection-btn"
+              onClick={onOpenCollection}
+            >
+              🏆 结局图鉴 ({unlockedEndings}/{ALL_ENDINGS_CATALOG.length})
+            </button>
+          )}
         </div>
 
         <div className="start-body">

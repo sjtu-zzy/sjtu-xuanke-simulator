@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Course, CourseCategory, ScriptConfig, ScriptLogEntry } from '../types';
+import { Course, CourseCategory, ScriptConfig, ScriptLogEntry, ScriptRunStats } from '../types';
 import {
   computeScriptTickMetrics,
   generateGrabPy,
@@ -15,6 +15,8 @@ type CategoryFilter = 'all' | CourseCategory;
 interface ScriptTerminalWindowProps {
   courses: Course[];
   enrolledCourseIds: Set<string>;
+  hiddenFullSections?: Set<string>;
+  studentId?: string;
   isLoggedIn: boolean;
   config: ScriptConfig;
   onConfigChange: (next: ScriptConfig) => void;
@@ -22,6 +24,7 @@ interface ScriptTerminalWindowProps {
   onToggleRunning: () => void;
   serverLoad: number;
   wafRisk: number;
+  runStats?: ScriptRunStats;
   logs: ScriptLogEntry[];
   onClearLogs: () => void;
   onClose: () => void;
@@ -39,6 +42,8 @@ const CAT_LABELS: { key: CategoryFilter; label: string }[] = [
 export const ScriptTerminalWindow: React.FC<ScriptTerminalWindowProps> = ({
   courses,
   enrolledCourseIds,
+  hiddenFullSections,
+  studentId,
   isLoggedIn,
   config,
   onConfigChange,
@@ -46,6 +51,7 @@ export const ScriptTerminalWindow: React.FC<ScriptTerminalWindowProps> = ({
   onToggleRunning,
   serverLoad,
   wafRisk,
+  runStats = { ok: 0, rateLimited: 0, timeout: 0, total: 0 },
   logs,
   onClearLogs,
   onClose,
@@ -136,7 +142,7 @@ export const ScriptTerminalWindow: React.FC<ScriptTerminalWindowProps> = ({
     for (const c of courses) {
       if (enrolledCourseIds.has(c.id)) continue;
       const best = [...c.sections]
-        .filter((s) => s.review.rating >= 4.5)
+        .filter((s) => !hiddenFullSections?.has(s.id) && s.review.rating >= 4.5)
         .sort((a, b) => b.review.rating - a.review.rating)[0];
       if (best) picked.push(best.id);
     }
@@ -301,7 +307,46 @@ export const ScriptTerminalWindow: React.FC<ScriptTerminalWindowProps> = ({
                   />
                   <span>尝试跳过验证码 (BYPASS_CAPTCHA)</span>
                 </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(config.scheduledStart)}
+                    onChange={(e) =>
+                      onConfigChange({ ...config, scheduledStart: e.target.checked })
+                    }
+                  />
+                  <span>定时 20:45:00 精准开跑 (SCHEDULED_START)</span>
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(config.useProxyPool)}
+                    onChange={(e) =>
+                      onConfigChange({ ...config, useProxyPool: e.target.checked })
+                    }
+                  />
+                  <span>启用模拟代理池降风控 (USE_PROXY_POOL)</span>
+                </label>
               </div>
+
+              {config.bypassCaptcha && (
+                <div className="script-field script-ocr-row">
+                  <div className="script-field-hdr">
+                    <span>验证码 OCR 识别率 (OCR_ACCURACY)</span>
+                    <strong>{Math.round(config.ocrAccuracy ?? 85)}%</strong>
+                  </div>
+                  <input
+                    type="range"
+                    min={50}
+                    max={98}
+                    step={1}
+                    value={Math.round(config.ocrAccuracy ?? 85)}
+                    onChange={(e) =>
+                      onConfigChange({ ...config, ocrAccuracy: Number(e.target.value) })
+                    }
+                  />
+                </div>
+              )}
 
               <div className="script-config-target-bar">
                 <div>
@@ -382,6 +427,7 @@ export const ScriptTerminalWindow: React.FC<ScriptTerminalWindowProps> = ({
                         </div>
                         {course.sections.map((sec) => {
                           const checked = config.targetSectionIds.includes(sec.id);
+                          const isHiddenFull = Boolean(hiddenFullSections?.has(sec.id));
                           return (
                             <label
                               key={sec.id}
@@ -398,6 +444,9 @@ export const ScriptTerminalWindow: React.FC<ScriptTerminalWindowProps> = ({
                                   <span className="script-target-rating">
                                     {sec.review.rating.toFixed(1)}分
                                   </span>
+                                  {isHiddenFull && (
+                                    <span className="script-hidden-tag">本轮已满</span>
+                                  )}
                                   <span className="script-sec-id">{sec.id}</span>
                                 </div>
                                 <div className="script-target-line2">
@@ -481,10 +530,36 @@ export const ScriptTerminalWindow: React.FC<ScriptTerminalWindowProps> = ({
             <div className="script-auth-warn">请先在 Chrome 登录 jAccount 获取 Cookie</div>
           )}
 
+          {(() => {
+            const denom = Math.max(1, runStats.ok + runStats.rateLimited + runStats.timeout);
+            const okPct = Math.round((runStats.ok / denom) * 100);
+            const rlPct = Math.round((runStats.rateLimited / denom) * 100);
+            const toPct = Math.max(0, 100 - okPct - rlPct);
+            const hasData = runStats.ok + runStats.rateLimited + runStats.timeout > 0;
+            return (
+              <div className="script-stats-bar">
+                <div className="script-stats-labels">
+                  <span className="tone-ok">200 成功 {runStats.ok}</span>
+                  <span className="tone-warn">429 限流 {runStats.rateLimited}</span>
+                  <span className="tone-danger">502/504 超时 {runStats.timeout}</span>
+                </div>
+                <div className="script-stats-track">
+                  {hasData && (
+                    <>
+                      <div className="sst-ok" style={{ width: `${okPct}%` }} />
+                      <div className="sst-rl" style={{ width: `${rlPct}%` }} />
+                      <div className="sst-to" style={{ width: `${toPct}%` }} />
+                    </>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
+
           <div className="script-console">
             <div className="script-console-line info">
               <span className="sc-time">init</span>
-              <span>PS C:\Users\114514&gt; python grab_course.py --sandbox</span>
+              <span>PS C:\Users\{studentId || '114514'}&gt; python grab_course.py --sandbox</span>
             </div>
             {logs.length === 0 ? (
               <div className="script-console-empty">

@@ -2,6 +2,93 @@ import { ChallengeGoalId, Course, EndingInfo, Enrollment, GameMode, GameStats, P
 import { evaluateChallengeGoal, GoalEvaluation } from '../data/challenges';
 import { countEarlyEightSlots } from './schedule';
 
+export interface EndingCatalogEntry {
+  id: string;
+  title: string;
+  badge: string;
+  tone: EndingInfo['tone'];
+  hint: string;
+}
+
+export interface TitleCatalogEntry {
+  title: string;
+  hint: string;
+}
+
+export const ALL_ENDINGS_CATALOG: EndingCatalogEntry[] = [
+  {
+    id: 'waf_arrest',
+    title: '刑法第二百八十六条：教务处约谈',
+    badge: '隐藏结局 · 红牌出局',
+    tone: 'red',
+    hint: '脚本身份下触发 WAF 403 锁定后，选择「接受教务处约谈」。',
+  },
+  {
+    id: 'mastermind',
+    title: '幕后黑手 / 土豆终结者',
+    badge: '隐藏结局 · 罪魁祸首',
+    tone: 'purple',
+    hint: '使用脚本工程师身份至少触发 1 次服务器熔断并完成结算。',
+  },
+  {
+    id: 'goal_gpa_king',
+    title: '大满贯：卷王保研流达成',
+    badge: '挑战达成 · 金牌选手',
+    tone: 'gold',
+    hint: '选择「卷王保研流」目标并完成全部清单。',
+  },
+  {
+    id: 'goal_sleep_lover',
+    title: '大满贯：睡眠至上流达成',
+    badge: '挑战达成 · 金牌选手',
+    tone: 'gold',
+    hint: '选择「睡眠至上流」目标并保持 0 节早八完成清单。',
+  },
+  {
+    id: 'goal_speed_survivor',
+    title: '大满贯：满课全勤王达成',
+    badge: '挑战达成 · 金牌选手',
+    tone: 'gold',
+    hint: '选择「满课全勤王」目标并修满 ≥15 学分及各类课程。',
+  },
+  {
+    id: 'lucky_newyear',
+    title: '跨年天选欧皇',
+    badge: '传说结局 · 欧皇附体',
+    tone: 'gold',
+    hint: '完整还原模式下选入 ≥4 门课程且社区均分 ≥4.40。',
+  },
+  {
+    id: 'potato_survivor',
+    title: '土豆服务器幸存者',
+    badge: '纪念结局 · 心态王者',
+    tone: 'blue',
+    hint: '单局遭遇 ≥5 次炸服 / 回滚重击后仍然完成选课。',
+  },
+  {
+    id: 'normal_done',
+    title: '平安落地·选课毕',
+    badge: '常规结局',
+    tone: 'blue',
+    hint: '未触发特殊结局时平稳完成本轮选课。',
+  },
+];
+
+export const ALL_TITLES_CATALOG: TitleCatalogEntry[] = [
+  { title: '429 终身会员', hint: '单局触发 ≥2 次手速过快 429 限流。' },
+  { title: '早八战神', hint: '最终课表包含 ≥3 节早八课程。' },
+  { title: '0 早八赢家', hint: '选入 ≥2 门课程且早八节数为 0。' },
+  { title: '群聊捡漏王', hint: '成功抢到 ≥1 门来自交流群情报的课程。' },
+  { title: '全雷课收集者', hint: '最终课表中包含 ≥2 门评分低于 3.0 的课程。' },
+  { title: '双标签互踢大师', hint: '单局被自己或其他标签页踢下线 ≥2 次。' },
+  { title: '脚本工程师', hint: '使用脚本工程师身份并发出至少 1 次模拟请求。' },
+  { title: '检讨书作家', hint: '触发 WAF 锁号后选择写检讨解封继续选课。' },
+  { title: '机房纵火犯', hint: '单局触发 ≥2 次服务器熔断。' },
+  { title: '退选犹豫症', hint: '单局累计退选课程 ≥3 次。' },
+  { title: '热点续命战士', hint: '遭遇校园网断连后成功切换手机 5G 热点续命。' },
+  { title: '佛系选课人', hint: '未触发任何其他玩梗称号时自动获得。' },
+];
+
 export interface EndingEvaluation {
   ending: EndingInfo;
   titles: string[];
@@ -117,6 +204,7 @@ export function evaluateEndingAndTitles(params: {
   if (caughtByWaf && !acceptedWafInterview) titles.push('检讨书作家');
   if (meltdowns >= 2) titles.push('机房纵火犯');
   if (stats.droppedCount >= 3) titles.push('退选犹豫症');
+  if ((stats.wifiRecovered ?? 0) >= 1) titles.push('热点续命战士');
   if (titles.length === 0) titles.push('佛系选课人');
 
   return { ending, titles, goalResult };

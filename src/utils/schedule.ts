@@ -65,6 +65,57 @@ export function formatElapsed(ms: number): string {
   return `${m}分${String(s).padStart(2, '0')}秒`;
 }
 
+export interface TimetableSlotItem {
+  day: number;
+  start: number;
+  end: number;
+  title: string;
+  detail: string;
+}
+
+export interface MergedTimetableBlock {
+  day: number;
+  start: number;
+  end: number;
+  entries: TimetableSlotItem[];
+}
+
+export function buildMergedDayTimetableBlocks(
+  slots: TimetableSlotItem[]
+): MergedTimetableBlock[] {
+  const byDay = new Map<number, TimetableSlotItem[]>();
+  for (const slot of slots) {
+    if (slot.day < 1 || slot.day > 7) continue;
+    const list = byDay.get(slot.day) ?? [];
+    list.push(slot);
+    byDay.set(slot.day, list);
+  }
+
+  const result: MergedTimetableBlock[] = [];
+  const days = Array.from(byDay.keys()).sort((a, b) => a - b);
+  for (const day of days) {
+    const sorted = (byDay.get(day) ?? []).sort(
+      (a, b) => a.start - b.start || a.end - b.end
+    );
+    let current: MergedTimetableBlock | null = null;
+    for (const entry of sorted) {
+      if (current && entry.start <= current.end) {
+        current.entries.push(entry);
+        current.end = Math.max(current.end, entry.end);
+      } else {
+        current = {
+          day,
+          start: entry.start,
+          end: entry.end,
+          entries: [entry],
+        };
+        result.push(current);
+      }
+    }
+  }
+  return result;
+}
+
 export function buildShareSummaryText(params: {
   mode: GameMode;
   role?: PlayerRole;

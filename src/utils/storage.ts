@@ -75,6 +75,18 @@ export function loadSession(): SavedSessionState | null {
           ? parsed.goalId
           : 'free',
       notepadText: typeof parsed.notepadText === 'string' ? parsed.notepadText : '',
+      wishlistSectionIds: Array.isArray(parsed.wishlistSectionIds)
+        ? parsed.wishlistSectionIds.filter((x): x is string => typeof x === 'string')
+        : [],
+      capacityOverrides: (() => {
+        const out: Record<string, number> = {};
+        if (parsed.capacityOverrides && typeof parsed.capacityOverrides === 'object') {
+          for (const [k, v] of Object.entries(parsed.capacityOverrides)) {
+            if (typeof v === 'number' && Number.isFinite(v) && v > 0) out[k] = v;
+          }
+        }
+        return out;
+      })(),
       profile: {
         name: parsed.profile.name.trim() || '张三',
         studentId: parsed.profile.studentId.trim() || '114514',
@@ -98,6 +110,7 @@ export function loadSession(): SavedSessionState | null {
         serverMeltdowns: typeof parsed.stats.serverMeltdowns === 'number' ? parsed.stats.serverMeltdowns : 0,
         caughtByWaf: Boolean(parsed.stats.caughtByWaf),
         snipedFromChat: typeof parsed.stats.snipedFromChat === 'number' ? parsed.stats.snipedFromChat : 0,
+        wifiRecovered: typeof parsed.stats.wifiRecovered === 'number' ? parsed.stats.wifiRecovered : 0,
       },
       jwcActIndex: typeof parsed.jwcActIndex === 'number' ? parsed.jwcActIndex : 1,
       adjustNoticePublished: Boolean(parsed.adjustNoticePublished),

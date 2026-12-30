@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ALL_SECTIONS, COURSES } from '../data/courses';
 import {
+  buildMergedDayTimetableBlocks,
   buildShareSummaryText,
   countEarlyEightSlots,
   formatElapsed,
@@ -17,7 +18,21 @@ import {
   SCRIPT_TEMPLATES,
 } from '../utils/scriptEngine';
 import { evaluateChallengeGoal } from '../data/challenges';
-import { evaluateEndingAndTitles } from '../utils/achievements';
+import {
+  ALL_ENDINGS_CATALOG,
+  ALL_TITLES_CATALOG,
+  evaluateEndingAndTitles,
+} from '../utils/achievements';
+import {
+  buildCapacityExpandNotice,
+  getEffectiveCapacity,
+  pickExpansionCandidate,
+} from '../utils/campusEvents';
+import {
+  createEmptyCollection,
+  recordRunToCollection,
+} from '../utils/collection';
+import { isSoundMuted, playClick, playSuccess, setSoundMuted } from '../utils/sound';
 import { Section } from '../types';
 
 const makeSec = (id: string, day: number, start: number, end: number, weeks: string): Section => ({
@@ -92,6 +107,20 @@ describe('schedule utils', () => {
     expect(text).toContain('114514');
     expect(text).toContain('https://fuckjwc-sjtu.pages.dev');
   });
+
+  it('merges overlapping timetable slots on the same day into disjoint blocks', () => {
+    const blocks = buildMergedDayTimetableBlocks([
+      { day: 1, start: 1, end: 2, title: 'A', detail: '单周' },
+      { day: 1, start: 2, end: 3, title: 'B', detail: '双周' },
+      { day: 1, start: 6, end: 8, title: 'C', detail: '全周' },
+      { day: 2, start: 1, end: 2, title: 'D', detail: '全周' },
+    ]);
+    expect(blocks.length).toBe(3);
+    expect(blocks[0]).toMatchObject({ day: 1, start: 1, end: 3 });
+    expect(blocks[0].entries.map((e) => e.title)).toEqual(['A', 'B']);
+    expect(blocks[1]).toMatchObject({ day: 1, start: 6, end: 8 });
+    expect(blocks[2]).toMatchObject({ day: 2, start: 1, end: 2 });
+  });
 });
 
 describe('lottery engine', () => {
@@ -139,6 +168,27 @@ describe('lottery engine', () => {
       c.sections.some((s) => !res.newHidden.has(s.id) && res.updatedCounts[s.id] < s.capacity)
     );
     expect(openMajor).toBe(true);
+  });
+
+  it('clamps over-subscribed counts back to capacity after resolving lottery odds', () => {
+    const sec = COURSES[0].sections[0];
+    const overCount = sec.capacity * 2;
+    const loseRes = runLotteryRound({
+      enrollments: [
+        { sectionId: sec.id, courseId: sec.courseId, status: 'pending', round: 'story_haixuan' },
+      ],
+      enrolledCounts: { [sec.id]: overCount },
+      hiddenFullSections: new Set(),
+      courses: COURSES,
+      allSections: ALL_SECTIONS,
+      hideFullAfter: false,
+      rng: () => 0.8,
+    });
+    // Probability was 0.5 (capacity / overCount), so rng=0.8 must lose
+    expect(loseRes.lost.length).toBe(1);
+    expect(loseRes.won.length).toBe(0);
+    // Count must now be clamped to capacity
+    expect(loseRes.updatedCounts[sec.id]).toBe(sec.capacity);
   });
 });
 
@@ -240,7 +290,12 @@ describe('script engine', () => {
     const parsed = parseGrabPy(code, validIds);
     expect(parsed.ok).toBe(true);
     if (parsed.ok) {
-      expect(parsed.config).toEqual(sampleCfg);
+      expect(parsed.config).toEqual({
+        ...sampleCfg,
+        scheduledStart: false,
+        useProxyPool: false,
+        ocrAccuracy: 85,
+      });
     }
   });
 
@@ -463,5 +518,171 @@ describe('challenges and achievements', () => {
         value: prevWindow,
       });
     }
+  });
+});
+
+describe('campus events, collection, and sound', () => {
+  it('computes effective capacity, skips enrolled courses for expansion, and builds JWC notice', () => {
+    const first = COURSES[0];
+    const sec = first.sections[0];
+    expect(getEffectiveCapacity(sec)).toBe(sec.capacity);
+    expect(getEffectiveCapacity(sec, { [sec.id]: 15 })).toBe(sec.capacity + 15);
+
+    const enrolledAllExceptOne = COURSES.filter((c) => c.id !== first.id).map((c) => ({
+      courseId: c.id,
+      sectionId: c.sections[0].id,
+      status: 'enrolled' as const,
+      round: 'story_final_grab',
+    }));
+    const cand = pickExpansionCandidate(
+      COURSES,
+      enrolledAllExceptOne,
+      { [sec.id]: sec.capacity },
+      {},
+      () => 0
+    );
+    expect(cand?.course.id).toBe(first.id);
+
+    const notice = buildCapacityExpandNotice(first, sec, 15, '2026-12-31');
+    expect(notice.id).toBe(`dynamic-expand-${sec.id}`);
+    expect(notice.title).toContain(first.name);
+    expect(notice.paragraphs.join(' ')).toContain('15');
+  });
+
+  it('respects capacityOverrides in runLotteryRound odds and post-lottery clamping', () => {
+    const sec = COURSES[0].sections[0];
+    const expandedCap = sec.capacity + 20;
+    const res = runLotteryRound({
+      enrollments: [
+        { sectionId: sec.id, courseId: sec.courseId, status: 'pending', round: 'story_re_haixuan_1' },
+      ],
+      enrolledCounts: { [sec.id]: expandedCap - 5 },
+      hiddenFullSections: new Set(),
+      courses: COURSES,
+      allSections: ALL_SECTIONS,
+      hideFullAfter: false,
+      capacityOverrides: { [sec.id]: 20 },
+      rng: () => 0.99,
+    });
+    expect(res.won.length).toBe(1);
+    expect(res.updatedCounts[sec.id]).toBe(expandedCap - 5);
+
+    const clamped = runLotteryRound({
+      enrollments: [],
+      enrolledCounts: { [sec.id]: expandedCap + 30 },
+      hiddenFullSections: new Set(),
+      courses: COURSES,
+      allSections: ALL_SECTIONS,
+      hideFullAfter: false,
+      capacityOverrides: { [sec.id]: 20 },
+    });
+    expect(clamped.updatedCounts[sec.id]).toBe(expandedCap);
+  });
+
+  it('round-trips new scriptEngine fields, keeps backward compatibility, and validates OCR_ACCURACY', () => {
+    const validIds = new Set(ALL_SECTIONS.map((s) => s.id));
+    const cfg = {
+      threads: 12,
+      intervalMs: 220,
+      targetSectionIds: [ALL_SECTIONS[0].id],
+      autoRetry: true,
+      bypassCaptcha: true,
+      scheduledStart: true,
+      useProxyPool: true,
+      ocrAccuracy: 92,
+    };
+    const code = generateGrabPy(cfg);
+    const parsed = parseGrabPy(code, validIds);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.config).toEqual(cfg);
+    }
+
+    const legacyCode = code
+      .replace(/^\s*SCHEDULED_START.*\n/m, '')
+      .replace(/^\s*USE_PROXY_POOL.*\n/m, '')
+      .replace(/^\s*OCR_ACCURACY.*\n/m, '');
+    const legacyParsed = parseGrabPy(legacyCode, validIds);
+    expect(legacyParsed.ok).toBe(true);
+    if (legacyParsed.ok) {
+      expect(legacyParsed.config.scheduledStart).toBe(false);
+      expect(legacyParsed.config.useProxyPool).toBe(false);
+      expect(legacyParsed.config.ocrAccuracy).toBe(85);
+    }
+
+    const badOcr = code.replace('OCR_ACCURACY = 92', 'OCR_ACCURACY = 120');
+    expect(parseGrabPy(badOcr, validIds).ok).toBe(false);
+
+    const noProxy = computeScriptTickMetrics({ ...cfg, useProxyPool: false });
+    const withProxy = computeScriptTickMetrics({ ...cfg, useProxyPool: true });
+    expect(withProxy.riskDelta).toBeLessThan(noProxy.riskDelta);
+  });
+
+  it('records multi-run collection unlocks and ignores <3-course speedrun times', () => {
+    const ending = {
+      id: 'normal_done',
+      title: '平安落地·选课毕',
+      subtitle: 'test',
+      badge: '常规结局',
+      tone: 'blue' as const,
+    };
+    const r1 = recordRunToCollection(createEmptyCollection(), {
+      mode: 'speedrun',
+      ending,
+      titles: ['热点续命战士'],
+      enrolledCount: 1,
+      totalCredits: 2,
+      avgRating: 4.5,
+      elapsedMs: 1000,
+    });
+    expect(r1.newlyUnlockedEnding).toBe(true);
+    expect(r1.newlyUnlockedTitles).toEqual(['热点续命战士']);
+    expect(r1.next.totalRuns).toBe(1);
+    expect(r1.next.bestSpeedrunElapsedMs).toBeNull();
+
+    const r2 = recordRunToCollection(r1.next, {
+      mode: 'speedrun',
+      ending,
+      titles: ['热点续命战士', '群聊捡漏王'],
+      enrolledCount: 4,
+      totalCredits: 10,
+      avgRating: 4.7,
+      elapsedMs: 42_000,
+    });
+    expect(r2.newlyUnlockedEnding).toBe(false);
+    expect(r2.newlyUnlockedTitles).toEqual(['群聊捡漏王']);
+    expect(r2.next.bestSpeedrunElapsedMs).toBe(42_000);
+    expect(r2.next.unlockedEndings.normal_done.count).toBe(2);
+  });
+
+  it('unlocks 热点续命战士 title and keeps catalogs complete', () => {
+    expect(ALL_ENDINGS_CATALOG.length).toBe(8);
+    expect(ALL_TITLES_CATALOG.length).toBe(12);
+    const res = evaluateEndingAndTitles({
+      mode: 'story',
+      role: 'manual',
+      goalId: 'free',
+      enrollments: [],
+      stats: {
+        startTime: 0,
+        endTime: 1000,
+        crashCount: 0,
+        kickoutCount: 0,
+        rateLimitCount: 0,
+        lotteryWon: 0,
+        lotteryLost: 0,
+        droppedCount: 0,
+        wifiRecovered: 1,
+      },
+      courses: COURSES,
+    });
+    expect(res.titles).toContain('热点续命战士');
+  });
+
+  it('handles sound helpers safely without browser AudioContext', () => {
+    expect(() => setSoundMuted(true)).not.toThrow();
+    expect(isSoundMuted()).toBe(false);
+    expect(() => playClick()).not.toThrow();
+    expect(() => playSuccess()).not.toThrow();
   });
 });

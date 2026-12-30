@@ -21,6 +21,9 @@ interface WindowsTaskbarProps {
   onOpenTutorial?: () => void;
   onBackToStart: () => void;
   speedrunSecondsLeft: number | null;
+  muted?: boolean;
+  onToggleMute?: () => void;
+  usingHotspot?: boolean;
 }
 
 export const WindowsTaskbar: React.FC<WindowsTaskbarProps> = ({
@@ -41,6 +44,9 @@ export const WindowsTaskbar: React.FC<WindowsTaskbarProps> = ({
   onOpenTutorial,
   onBackToStart,
   speedrunSecondsLeft,
+  muted = false,
+  onToggleMute,
+  usingHotspot = false,
 }) => {
   const [imeMode, setImeMode] = useState<'中' | '英'>('中');
   const [panelOpen, setPanelOpen] = useState(false);
@@ -118,12 +124,22 @@ export const WindowsTaskbar: React.FC<WindowsTaskbarProps> = ({
         >
           {imeMode}
         </button>
-        <span className="taskbar-tray-icon" aria-hidden="true" title="校园网已连接">
-          📶
+        <span
+          className="taskbar-tray-icon"
+          aria-hidden="true"
+          title={usingHotspot ? '5G 手机热点（已连接）' : 'SJTU-5G 校园网已连接'}
+        >
+          {usingHotspot ? '📱' : '📶'}
         </span>
-        <span className="taskbar-tray-icon" aria-hidden="true" title="音量：100%">
-          🔊
-        </span>
+        <button
+          type="button"
+          className="taskbar-tray-btn taskbar-mute-btn"
+          title={muted ? '音效已静音，点击开启' : '音效已开启，点击静音'}
+          aria-label={muted ? '开启音效' : '静音'}
+          onClick={onToggleMute}
+        >
+          {muted ? '🔇' : '🔊'}
+        </button>
 
         <div className="taskbar-clock">
           <div>{clockTime}</div>

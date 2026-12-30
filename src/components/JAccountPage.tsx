@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { playError } from '../utils/sound';
 
 interface JAccountPageProps {
   studentId: string;
@@ -96,6 +97,7 @@ export const JAccountPage: React.FC<JAccountPageProps> = ({
 
   const handleSubmit = () => {
     if (captchaInput.trim().toLowerCase() !== captcha.toLowerCase()) {
+      playError();
       setLocalError('验证码错误，请重新输入。');
       refreshCaptcha();
       inputRef.current?.focus();

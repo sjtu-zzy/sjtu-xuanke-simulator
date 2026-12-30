@@ -1,4 +1,5 @@
 import { Course, Enrollment, Section } from '../types';
+import { getEffectiveCapacity } from './campusEvents';
 
 export interface LotteryRoundInput {
   enrollments: Enrollment[];
@@ -7,6 +8,7 @@ export interface LotteryRoundInput {
   courses: Course[];
   allSections: Section[];
   hideFullAfter: boolean;
+  capacityOverrides?: Record<string, number>;
   rng?: () => number;
 }
 
@@ -27,6 +29,7 @@ export function runLotteryRound(input: LotteryRoundInput): LotteryRoundResult {
     courses,
     allSections,
     hideFullAfter,
+    capacityOverrides,
     rng = Math.random,
   } = input;
 
@@ -53,7 +56,8 @@ export function runLotteryRound(input: LotteryRoundInput): LotteryRoundResult {
     const f = findSec(e.sectionId);
     if (!f) continue;
     const cur = updatedCounts[e.sectionId] ?? f.section.initialEnrolled;
-    const prob = cur <= f.section.capacity ? 1 : f.section.capacity / cur;
+    const cap = getEffectiveCapacity(f.section, capacityOverrides);
+    const prob = cur <= cap ? 1 : cap / cur;
     if (rng() <= prob) {
       after.push({ ...e, status: 'enrolled' });
       won.push(`${f.course.name}（${f.section.teacher}）`);
@@ -62,9 +66,19 @@ export function runLotteryRound(input: LotteryRoundInput): LotteryRoundResult {
     }
   }
 
+  // Lottery trims over-subscribed classes back to capacity after odds are resolved
+  for (const s of allSections) {
+    const cur = updatedCounts[s.id] ?? s.initialEnrolled;
+    const cap = getEffectiveCapacity(s, capacityOverrides);
+    if (cur > cap) {
+      updatedCounts[s.id] = cap;
+    }
+  }
+
   if (hideFullAfter) {
     for (const s of allSections) {
-      if ((updatedCounts[s.id] ?? s.initialEnrolled) >= s.capacity) {
+      const cap = getEffectiveCapacity(s, capacityOverrides);
+      if ((enrolledCounts[s.id] ?? s.initialEnrolled) >= cap) {
         newHidden.add(s.id);
       }
     }
@@ -75,9 +89,10 @@ export function runLotteryRound(input: LotteryRoundInput): LotteryRoundResult {
         if (after.some((e) => e.courseId === c.id)) continue;
         const openSec = c.sections[0];
         if (openSec) {
+          const cap = getEffectiveCapacity(openSec, capacityOverrides);
           newHidden.delete(openSec.id);
-          if ((updatedCounts[openSec.id] ?? 0) >= openSec.capacity) {
-            updatedCounts[openSec.id] = Math.max(0, openSec.capacity - 6);
+          if ((updatedCounts[openSec.id] ?? openSec.initialEnrolled) >= cap) {
+            updatedCounts[openSec.id] = Math.max(0, cap - 6);
           }
           keptGenEd += 1;
         }
@@ -87,9 +102,10 @@ export function runLotteryRound(input: LotteryRoundInput): LotteryRoundResult {
       if (after.some((e) => e.courseId === c.id)) continue;
       const lowest = [...c.sections].sort((a, b) => a.review.rating - b.review.rating)[0];
       if (lowest) {
+        const cap = getEffectiveCapacity(lowest, capacityOverrides);
         newHidden.delete(lowest.id);
-        if ((updatedCounts[lowest.id] ?? 0) >= lowest.capacity) {
-          updatedCounts[lowest.id] = Math.max(0, lowest.capacity - 8);
+        if ((updatedCounts[lowest.id] ?? lowest.initialEnrolled) >= cap) {
+          updatedCounts[lowest.id] = Math.max(0, cap - 8);
         }
       }
     }

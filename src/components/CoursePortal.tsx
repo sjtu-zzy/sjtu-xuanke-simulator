@@ -10,6 +10,7 @@ import {
 } from '../types';
 import { SelectedDrawer } from './SelectedDrawer';
 import { hasTimeOverlap } from '../utils/schedule';
+import { getEffectiveCapacity } from '../utils/campusEvents';
 
 export { hasTimeOverlap };
 
@@ -28,6 +29,7 @@ interface CoursePortalProps {
   profile: StudentProfile;
   phase: RoundPhase;
   enrolledCounts: Record<string, number>;
+  capacityOverrides?: Record<string, number>;
   hiddenFullSections: Set<string>;
   enrollments: Enrollment[];
   toast: { type: 'info' | 'success' | 'error'; text: string } | null;
@@ -44,6 +46,7 @@ interface CoursePortalProps {
   onOpenTimetableModal: () => void;
   onLazyExpand: (cb: () => void) => void;
   focusTarget?: { courseId: string; category: CourseCategory; nonce: number } | null;
+  onConsumeFocusTarget?: () => void;
 }
 
 const ROUND_INFO: Record<string, { name: string; range: string }> = {
@@ -62,6 +65,7 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
   profile,
   phase,
   enrolledCounts,
+  capacityOverrides,
   hiddenFullSections,
   enrollments,
   toast,
@@ -75,6 +79,7 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
   onOpenTimetableModal,
   onLazyExpand,
   focusTarget = null,
+  onConsumeFocusTarget,
 }) => {
   const isRepair = phase === 'story_repair_window';
   const isCrashPhase = phase === 'story_2045_crash';
@@ -139,6 +144,11 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
     tabSwitchTimesRef.current = [];
     if (phase === 'story_re_haixuan_1') {
       setActiveTab('major');
+    } else if (
+      phase === 'story_2045_crash' &&
+      (activeTab === 'ethnic' || activeTab === 'intl' || activeTab === 'public')
+    ) {
+      setActiveTab('major');
     }
   }, [phase]);
 
@@ -176,9 +186,10 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
       if (el && typeof el.scrollIntoView === 'function') {
         el.scrollIntoView({ behavior: 'smooth', block: 'center' });
       }
+      onConsumeFocusTarget?.();
     }, 60);
     return () => window.clearTimeout(id);
-  }, [focusTarget, isCrashPhase, isRepair]);
+  }, [focusTarget, isCrashPhase, isRepair, onConsumeFocusTarget]);
 
   const isLotteryRound =
     phase === 'story_haixuan' || phase === 'story_re_haixuan_1' || phase === 'story_re_haixuan_2';
@@ -218,9 +229,10 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
           }
           if (dayFilter !== 'all' && !s.timeSlots.some((ts) => ts.day === dayFilter)) return false;
           const cnt = enrolledCounts[s.id] ?? s.initialEnrolled;
-          if (availFilter === 'has' && cnt >= s.capacity && !selectedSectionIds.has(s.id))
+          const cap = getEffectiveCapacity(s, capacityOverrides);
+          if (availFilter === 'has' && cnt >= cap && !selectedSectionIds.has(s.id))
             return false;
-          if (availFilter === 'none' && cnt < s.capacity) return false;
+          if (availFilter === 'none' && cnt < cap) return false;
           if (conflictFilter === 'no' && checkConflict(c.id, s) && !selectedSectionIds.has(s.id))
             return false;
           if (langFilter === 'zh' && s.language !== '中文') return false;
@@ -233,8 +245,10 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
             : [...secs].sort((a, b) => {
                 const ca = enrolledCounts[a.id] ?? a.initialEnrolled;
                 const cb = enrolledCounts[b.id] ?? b.initialEnrolled;
+                const capA = getEffectiveCapacity(a, capacityOverrides);
+                const capB = getEffectiveCapacity(b, capacityOverrides);
                 if (capacitySort === 'avail_desc') {
-                  return b.capacity - cb - (a.capacity - ca);
+                  return capB - cb - (capA - ca);
                 }
                 return cb - ca;
               });
@@ -254,6 +268,7 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
     capacitySort,
     hiddenFullSections,
     enrolledCounts,
+    capacityOverrides,
     selectedSectionIds,
     selectedSections,
   ]);
@@ -609,7 +624,8 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
                         {course.sections.map((section) => {
                           const enrolledNum =
                             enrolledCounts[section.id] ?? section.initialEnrolled;
-                          const isFull = enrolledNum >= section.capacity;
+                          const effCap = getEffectiveCapacity(section, capacityOverrides);
+                          const isFull = enrolledNum >= effCap;
                           const enrollment = enrollments.find((e) => e.sectionId === section.id);
                           const isGhost = !!ghostSectionId && ghostSectionId === section.id;
                           const isEffectivelyPicked = !!enrollment || isGhost;
@@ -646,14 +662,14 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
                               <td>{section.language}</td>
                               <td
                                 className={
-                                  enrolledNum > section.capacity
+                                  enrolledNum > effCap
                                     ? 'zf-cap-over'
                                     : isFull
                                     ? 'zf-cap-full'
                                     : ''
                                 }
                               >
-                                {enrolledNum}/{section.capacity}
+                                {enrolledNum}/{effCap}
                               </td>
                               <td style={{ textAlign: 'center' }}>
                                 {isRepair ? (
@@ -788,7 +804,7 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
                     <td>
                       {enrolledCounts[detailTarget.section.id] ??
                         detailTarget.section.initialEnrolled}
-                      /{detailTarget.section.capacity}
+                      /{getEffectiveCapacity(detailTarget.section, capacityOverrides)}
                     </td>
                   </tr>
                   <tr>

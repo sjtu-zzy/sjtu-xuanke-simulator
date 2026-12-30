@@ -22,6 +22,7 @@ export type ChaosState =
       isStoryCrash: boolean;
     }
   | { type: 'unresponsive_dialog'; isStoryCrash: boolean }
+  | { type: 'wifi_drop' }
   | { type: 'rate_limit'; secondsLeft: number };
 
 interface ChaosOverlayProps {
@@ -30,6 +31,7 @@ interface ChaosOverlayProps {
   onDismissCrash: () => void;
   onWaitUnresponsive?: () => void;
   onKillUnresponsive?: () => void;
+  onRecoverWifi?: () => void;
 }
 
 const ChromeSadPageIcon: React.FC = () => (
@@ -58,6 +60,7 @@ export const ChaosOverlay: React.FC<ChaosOverlayProps> = ({
   onDismissCrash,
   onWaitUnresponsive,
   onKillUnresponsive,
+  onRecoverWifi,
 }) => {
   if (state.type === 'none') return null;
 
@@ -194,6 +197,32 @@ export const ChaosOverlay: React.FC<ChaosOverlayProps> = ({
               </button>
             )}
           </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (state.type === 'wifi_drop') {
+    return (
+      <div className="zf-loading-mask" style={{ background: 'rgba(15, 23, 42, 0.55)' }}>
+        <div className="wifi-drop-box" role="alertdialog" aria-labelledby="wifi-drop-title">
+          <div className="wifi-drop-icon" aria-hidden="true">
+            📡
+          </div>
+          <div id="wifi-drop-title" className="wifi-drop-title">
+            SJTU-5G 校园网已断开
+          </div>
+          <div className="wifi-drop-code">ERR_INTERNET_DISCONNECTED</div>
+          <div className="wifi-drop-desc">
+            宿舍无线 AP 暂时无响应，当前无法提交选课请求。请立即切换手机热点续命！
+          </div>
+          <button
+            type="button"
+            className="btn-zf-query wifi-drop-btn"
+            onClick={onRecoverWifi ?? onDismissCrash}
+          >
+            📱 切换手机 5G 热点续命
+          </button>
         </div>
       </div>
     );

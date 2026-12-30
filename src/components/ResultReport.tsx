@@ -11,13 +11,22 @@ import { COURSES, findSection } from '../data/courses';
 import { CHALLENGE_GOALS } from '../data/challenges';
 import { evaluateEndingAndTitles } from '../utils/achievements';
 import { exportTimetablePng } from '../utils/exportTimetable';
-import { buildShareSummaryText, countEarlyEightSlots, formatElapsed } from '../utils/schedule';
+import {
+  buildMergedDayTimetableBlocks,
+  buildShareSummaryText,
+  countEarlyEightSlots,
+  formatElapsed,
+  TimetableSlotItem,
+} from '../utils/schedule';
 
 interface ResultReportProps {
   mode: GameMode;
   role: PlayerRole;
   goalId: ChallengeGoalId;
   acceptedWafInterview?: boolean;
+  newlyUnlockedEnding?: boolean;
+  newlyUnlockedTitles?: string[];
+  onOpenCollection?: () => void;
   profile: StudentProfile;
   enrollments: Enrollment[];
   stats: GameStats;
@@ -40,34 +49,28 @@ export const PrintTimetableSheet: React.FC<{
     })
     .filter((x): x is NonNullable<typeof x> => x !== null);
 
-  interface CellEntry {
-    end: number;
-    name: string;
-    detail: string;
-  }
-  const startCellMap = new Map<string, CellEntry[]>();
-  const skipCells = new Set<string>();
+  const rawSlots: TimetableSlotItem[] = [];
   for (const item of items) {
     const sym = item.section.symbol ?? item.course.symbol ?? '◇';
     const courseTag = item.course.category === 'gened' ? '通识' : '主修';
     for (const slot of item.section.timeSlots) {
-      const key = `${slot.day}-${slot.start}`;
-      const list = startCellMap.get(key) ?? [];
-      list.push({
+      rawSlots.push({
+        day: slot.day,
+        start: slot.start,
         end: slot.end,
-        name: `${item.course.name}${sym}`,
+        title: `${item.course.name}${sym}`,
         detail: `(${slot.start}-${slot.end}节)${slot.weeks}/校区:${item.section.campus}/场地:${item.section.location}/教师:${item.section.teacher}/教学班:${item.section.sectionCode}/课程标记:${courseTag}/学分:${item.course.credits}`,
       });
-      startCellMap.set(key, list);
     }
   }
 
-  for (const [key, entries] of startCellMap.entries()) {
-    const [dStr, startStr] = key.split('-');
-    const start = Number(startStr);
-    const maxEnd = Math.max(...entries.map((e) => e.end));
-    for (let p = start + 1; p <= maxEnd; p++) {
-      skipCells.add(`${dStr}-${p}`);
+  const mergedBlocks = buildMergedDayTimetableBlocks(rawSlots);
+  const blockMap = new Map<string, (typeof mergedBlocks)[number]>();
+  const skipCells = new Set<string>();
+  for (const block of mergedBlocks) {
+    blockMap.set(`${block.day}-${block.start}`, block);
+    for (let p = block.start + 1; p <= block.end; p++) {
+      skipCells.add(`${block.day}-${p}`);
     }
   }
 
@@ -114,17 +117,17 @@ export const PrintTimetableSheet: React.FC<{
                   {[1, 2, 3, 4, 5, 6, 7].map((d) => {
                     const key = `${d}-${p}`;
                     if (skipCells.has(key)) return null;
-                    const entries = startCellMap.get(key);
-                    if (!entries || entries.length === 0) return <td key={d} />;
-                    const maxSpan = Math.max(...entries.map((e) => e.end - p + 1));
+                    const block = blockMap.get(key);
+                    if (!block) return <td key={d} />;
+                    const maxSpan = block.end - block.start + 1;
                     return (
                       <td key={d} rowSpan={maxSpan} className="print-course-cell">
-                        {entries.map((cell, idx) => (
+                        {block.entries.map((cell, idx) => (
                           <div
-                            key={`${cell.name}-${idx}`}
+                            key={`${cell.title}-${idx}`}
                             style={idx > 0 ? { marginTop: 4, paddingTop: 4, borderTop: '1px dashed #aaa' } : undefined}
                           >
-                            <div className="print-course-name">{cell.name}</div>
+                            <div className="print-course-name">{cell.title}</div>
                             <div className="print-course-detail">{cell.detail}</div>
                           </div>
                         ))}
@@ -157,6 +160,9 @@ export const ResultReport: React.FC<ResultReportProps> = ({
   role,
   goalId,
   acceptedWafInterview = false,
+  newlyUnlockedEnding = false,
+  newlyUnlockedTitles = [],
+  onOpenCollection,
   profile,
   enrollments,
   stats,
@@ -251,13 +257,17 @@ export const ResultReport: React.FC<ResultReportProps> = ({
         </div>
 
         <div className={`result-ending-banner ${ending.tone}`}>
-          <div className="result-ending-badge">{ending.badge}</div>
+          <div className="result-ending-badge">
+            {ending.badge}
+            {newlyUnlockedEnding && <span className="new-badge">NEW</span>}
+          </div>
           <div className="result-ending-title">{ending.title}</div>
           <div className="result-ending-sub">{ending.subtitle}</div>
           <div className="result-titles-row">
             {titles.map((t) => (
               <span key={t} className="result-title-chip">
                 {t}
+                {newlyUnlockedTitles.includes(t) && <span className="new-badge">NEW</span>}
               </span>
             ))}
           </div>
@@ -345,6 +355,11 @@ export const ResultReport: React.FC<ResultReportProps> = ({
           <button type="button" className="btn-zf-query" onClick={handleCopyShare}>
             {copied ? '已复制战绩文案 ✓' : '复制战绩文案'}
           </button>
+          {onOpenCollection && (
+            <button type="button" className="btn-zf-reset" onClick={onOpenCollection}>
+              🏆 查看图鉴与纪录
+            </button>
+          )}
           <button type="button" className="btn-zf-query" onClick={() => onRestart('story')}>
             重新开始完整还原
           </button>

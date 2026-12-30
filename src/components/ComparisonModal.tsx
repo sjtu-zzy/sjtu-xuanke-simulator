@@ -47,7 +47,7 @@ const MiniGrid: React.FC<{ list: Enrollment[]; cls: string }> = ({ list, cls }) 
         </tr>
       </thead>
       <tbody>
-        {Array.from({ length: 13 }, (_, i) => i + 1).map((p) => (
+        {Array.from({ length: 14 }, (_, i) => i + 1).map((p) => (
           <tr key={p}>
             <td style={{ background: '#f5f7fa' }}>{p}</td>
             {[1, 2, 3, 4, 5].map((d) => {

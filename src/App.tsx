@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BrowserTabId,
+  CampusEventId,
   ChallengeGoalId,
   ChatMessage,
   ConsoleLogEntry,
@@ -12,11 +13,13 @@ import {
   JwcOverride,
   LagLevel,
   NetworkLogEntry,
+  NoticeItem,
   PlayerRole,
   RoundPhase,
   SavedSessionState,
   ScriptConfig,
   ScriptLogEntry,
+  ScriptRunStats,
   Section,
   StudentProfile,
   SystemNotificationItem,
@@ -28,6 +31,30 @@ import { hasTimeOverlap } from './utils/schedule';
 import { runLotteryRound } from './utils/lottery';
 import { buildCrashDeck, CrashOutcome, rollNoticeTargetSec } from './utils/crashDeck';
 import { computeScriptTickMetrics } from './utils/scriptEngine';
+import {
+  buildCapacityExpandNotice,
+  getEffectiveCapacity,
+  NEW_YEAR_CHAT_BURST,
+  pickExpansionCandidate,
+} from './utils/campusEvents';
+import { evaluateEndingAndTitles } from './utils/achievements';
+import {
+  clearCollection,
+  loadCollection,
+  PlayerCollectionState,
+  recordRunToCollection,
+  saveCollection,
+} from './utils/collection';
+import {
+  isSoundMuted,
+  playAlert,
+  playCelebrate,
+  playClick,
+  playError,
+  playNotify,
+  playSuccess,
+  toggleSoundMuted,
+} from './utils/sound';
 import { clearSession, loadSession, saveSession } from './utils/storage';
 import { StartScreen } from './components/StartScreen';
 import { BrowserChrome } from './components/BrowserChrome';
@@ -36,6 +63,7 @@ import { DesktopWindowId, WindowsTaskbar } from './components/WindowsTaskbar';
 import { ScriptTerminalWindow } from './components/ScriptTerminalWindow';
 import { ChatGroupWindow } from './components/ChatGroupWindow';
 import { NotepadWindow } from './components/NotepadWindow';
+import { CollectionModal } from './components/CollectionModal';
 import { JAccountPage } from './components/JAccountPage';
 import { CoursePortal, CrashPortalMode } from './components/CoursePortal';
 import { CommunityTab } from './components/CommunityTab';
@@ -85,6 +113,14 @@ const createEmptyStats = (): GameStats => ({
   serverMeltdowns: 0,
   caughtByWaf: false,
   snipedFromChat: 0,
+  wifiRecovered: 0,
+});
+
+const createEmptyScriptRunStats = (): ScriptRunStats => ({
+  ok: 0,
+  rateLimited: 0,
+  timeout: 0,
+  total: 0,
 });
 
 const CHAT_PEERS = [
@@ -102,6 +138,9 @@ const DEFAULT_SCRIPT_CONFIG: ScriptConfig = {
   targetSectionIds: ['math-calc-01', 'pe-volleyball-01'],
   autoRetry: true,
   bypassCaptcha: false,
+  scheduledStart: false,
+  useProxyPool: true,
+  ocrAccuracy: 85,
 };
 
 const nowTimeStr = () => {
@@ -148,6 +187,17 @@ export default function App() {
   });
   const [windowOrder, setWindowOrder] = useState<DesktopWindowId[]>(['notepad', 'chat', 'script']);
   const [notepadText, setNotepadText] = useState<string>('');
+  const [wishlistSectionIds, setWishlistSectionIds] = useState<string[]>([]);
+  const [capacityOverrides, setCapacityOverrides] = useState<Record<string, number>>({});
+  const [dynamicNotices, setDynamicNotices] = useState<NoticeItem[]>([]);
+  const [usingHotspot, setUsingHotspot] = useState<boolean>(false);
+  const [soundMuted, setSoundMuted] = useState<boolean>(() => isSoundMuted());
+  const [collection, setCollection] = useState<PlayerCollectionState>(() => loadCollection());
+  const [collectionModalOpen, setCollectionModalOpen] = useState<boolean>(false);
+  const [lastRunUnlock, setLastRunUnlock] = useState<{ ending: boolean; titles: string[] }>({
+    ending: false,
+    titles: [],
+  });
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [chatUnread, setChatUnread] = useState<number>(0);
   const [portalFocusTarget, setPortalFocusTarget] = useState<{
@@ -162,6 +212,7 @@ export default function App() {
   const [serverLoad, setServerLoad] = useState<number>(12);
   const [wafRisk, setWafRisk] = useState<number>(0);
   const [scriptLogs, setScriptLogs] = useState<ScriptLogEntry[]>([]);
+  const [scriptRunStats, setScriptRunStats] = useState<ScriptRunStats>(createEmptyScriptRunStats);
   const [wafArrestModal, setWafArrestModal] = useState<boolean>(false);
   const [acceptedWafInterview, setAcceptedWafInterview] = useState<boolean>(false);
 
@@ -203,7 +254,11 @@ export default function App() {
   const [toast, setToast] = useState<{ type: 'info' | 'success' | 'error'; text: string } | null>(
     null
   );
-  const [sysToast, setSysToast] = useState<{ title: string; body: string } | null>(null);
+  const [sysToast, setSysToast] = useState<{
+    title: string;
+    body: string;
+    targetTab?: BrowserTabId;
+  } | null>(null);
   const [notifications, setNotifications] = useState<SystemNotificationItem[]>([]);
   const [chaos, setChaos] = useState<ChaosState>({ type: 'none' });
   const [chaosScope, setChaosScope] = useState<'all' | 'xuanke' | 'xuanke2'>('all');
@@ -234,6 +289,7 @@ export default function App() {
   const crashDeckRef = useRef<CrashOutcome[]>([]);
   const crashNoticeTargetSecRef = useRef<number>(95);
   const enrolledCountsRef = useRef(enrolledCounts);
+  const capacityOverridesRef = useRef(capacityOverrides);
   const hiddenFullSectionsRef = useRef(hiddenFullSections);
   const enrollmentsRef = useRef(enrollments);
   const activeTabRef = useRef(activeTab);
@@ -241,15 +297,22 @@ export default function App() {
   const openWindowsRef = useRef(openWindows);
   const phaseRef = useRef(phase);
   const crashNoticePublishedRef = useRef(crashNoticePublished);
+  const crashSecondsRef = useRef(crashSeconds);
   const scriptConfigRef = useRef(scriptConfig);
   const serverLoadRef = useRef(serverLoad);
   const wafRiskRef = useRef(wafRisk);
+  const chaosRef = useRef(chaos);
+  const wafArrestModalRef = useRef(wafArrestModal);
   const intelSectionIdsRef = useRef<Set<string>>(new Set());
+  const triggeredEventsRef = useRef<Set<CampusEventId>>(new Set());
+  const wasArmedBeforeOpenRef = useRef<boolean>(false);
+  const recordedResultGenRef = useRef<number>(-1);
   const lastChatPhaseRef = useRef<string>('');
   const handleBrowserReloadRef = useRef<() => void>(() => {});
   const logSeqRef = useRef(0);
 
   enrolledCountsRef.current = enrolledCounts;
+  capacityOverridesRef.current = capacityOverrides;
   hiddenFullSectionsRef.current = hiddenFullSections;
   enrollmentsRef.current = enrollments;
   activeTabRef.current = activeTab;
@@ -257,9 +320,12 @@ export default function App() {
   openWindowsRef.current = openWindows;
   phaseRef.current = phase;
   crashNoticePublishedRef.current = crashNoticePublished;
+  crashSecondsRef.current = crashSeconds;
   scriptConfigRef.current = scriptConfig;
   serverLoadRef.current = serverLoad;
   wafRiskRef.current = wafRisk;
+  chaosRef.current = chaos;
+  wafArrestModalRef.current = wafArrestModal;
 
   const hasActiveSession =
     loggedInTab === 'xuanke' || (loggedInTab === 'xuanke2' && hasSecondXuankeTab);
@@ -355,12 +421,73 @@ export default function App() {
         if (nextOpen) {
           focusWindow(win);
           if (win === 'chat') setChatUnread(0);
+          if (typeof window !== 'undefined' && window.innerWidth <= 768) {
+            return {
+              chat: win === 'chat',
+              notepad: win === 'notepad',
+              script: win === 'script',
+            };
+          }
         }
         return { ...prev, [win]: nextOpen };
       });
     },
     [focusWindow]
   );
+
+  const handleToggleWishlist = useCallback((secId: string) => {
+    playClick();
+    setWishlistSectionIds((prev) =>
+      prev.includes(secId) ? prev.filter((id) => id !== secId) : [...prev, secId]
+    );
+  }, []);
+
+  const handleJumpToPortal = useCallback(
+    (secId?: string) => {
+      setActiveTab(
+        loggedInTabRef.current === 'xuanke2' && hasSecondXuankeTab ? 'xuanke2' : 'xuanke'
+      );
+      if (typeof window !== 'undefined' && window.innerWidth <= 768) {
+        setOpenWindows({ chat: false, notepad: false, script: false });
+      }
+      if (secId) {
+        const info = findSection(secId);
+        if (info) {
+          setPortalFocusTarget({
+            courseId: info.course.id,
+            category: info.course.category,
+            nonce: Date.now(),
+          });
+        }
+      }
+    },
+    [hasSecondXuankeTab]
+  );
+
+  const handleSyncWishlistToScript = useCallback(
+    (ids: string[]) => {
+      if (ids.length === 0) return;
+      const merged = Array.from(new Set([...scriptConfigRef.current.targetSectionIds, ...ids]));
+      const next: ScriptConfig = { ...scriptConfigRef.current, targetSectionIds: merged };
+      scriptConfigRef.current = next;
+      setScriptConfig(next);
+      setOpenWindows((prev) =>
+        typeof window !== 'undefined' && window.innerWidth <= 768
+          ? { chat: false, notepad: false, script: true }
+          : { ...prev, script: true }
+      );
+      focusWindow('script');
+      pushScriptLog('info', `[INFO] 已从记事本同步 ${ids.length} 个备选教学班到 TARGETS`);
+      playNotify();
+    },
+    [focusWindow, pushScriptLog]
+  );
+
+  const handleToggleMute = useCallback(() => {
+    const next = toggleSoundMuted();
+    setSoundMuted(next);
+    if (!next) playClick();
+  }, []);
 
   const handleSendChatMessage = useCallback(
     (text: string) => {
@@ -371,8 +498,10 @@ export default function App() {
         text,
         isSelf: true,
       });
+      const gen = phaseGenRef.current;
       const replyDelay = 800 + Math.random() * 900;
       window.setTimeout(() => {
+        if (phaseGenRef.current !== gen) return;
         if (phaseRef.current === 'start' || phaseRef.current === 'result') return;
         let reply = '真实，我已经准备好跟土豆服务器共存亡了。';
         if (text.includes('502') || text.includes('卡') || text.includes('504') || text.includes('炸')) {
@@ -407,7 +536,8 @@ export default function App() {
         targetTab,
       };
       setNotifications((prev) => [item, ...prev].slice(0, 20));
-      setSysToast({ title, body });
+      setSysToast({ title, body, targetTab });
+      playNotify();
     },
     []
   );
@@ -459,6 +589,8 @@ export default function App() {
       role,
       goalId,
       notepadText,
+      wishlistSectionIds,
+      capacityOverrides,
       profile,
       enableTutorial,
       phase,
@@ -480,6 +612,8 @@ export default function App() {
     role,
     goalId,
     notepadText,
+    wishlistSectionIds,
+    capacityOverrides,
     profile,
     enableTutorial,
     enrolledCounts,
@@ -518,7 +652,7 @@ export default function App() {
         setDevToolsOpen((v) => !v);
       } else if (e.key === 'F5') {
         e.preventDefault();
-        if (lotteryModal || showTimetableModal || dropTargetId) return;
+        if (lotteryModal || showTimetableModal || dropTargetId || wafArrestModal) return;
         handleBrowserReloadRef.current();
       } else if (e.key === 'Escape') {
         if (dropTargetId) {
@@ -591,10 +725,20 @@ export default function App() {
     setNotifications([]);
     setScriptConfig(DEFAULT_SCRIPT_CONFIG);
     setScriptLogs([]);
+    setScriptRunStats(createEmptyScriptRunStats());
     setServerLoad(12);
     setWafRisk(0);
     setAcceptedWafInterview(false);
+    setWishlistSectionIds([]);
+    setCapacityOverrides({});
+    capacityOverridesRef.current = {};
+    setDynamicNotices([]);
+    setUsingHotspot(false);
+    setLastRunUnlock({ ending: false, titles: [] });
     intelSectionIdsRef.current = new Set();
+    triggeredEventsRef.current = new Set();
+    wasArmedBeforeOpenRef.current = false;
+    recordedResultGenRef.current = -1;
     lastChatPhaseRef.current = '';
     setOpenWindows({
       chat: false,
@@ -658,25 +802,53 @@ export default function App() {
     if (!savedSession) return;
     phaseGenRef.current += 1;
     resetCommonUi();
+    resetAct3State();
     setMode(savedSession.mode);
     setRole(savedSession.role ?? 'manual');
     setGoalId(savedSession.goalId ?? 'free');
     setNotepadText(savedSession.notepadText ?? '');
+    setWishlistSectionIds(savedSession.wishlistSectionIds ?? []);
+    const restoredCaps = savedSession.capacityOverrides ?? {};
+    capacityOverridesRef.current = restoredCaps;
+    setCapacityOverrides(restoredCaps);
+    setDynamicNotices([]);
+    setUsingHotspot(false);
+    setLastRunUnlock({ ending: false, titles: [] });
     setPortalFocusTarget(null);
     setLagLevel(savedSession.lagLevel);
     setProfile(savedSession.profile);
     setEnableTutorial(savedSession.enableTutorial);
     setEnrolledCounts(savedSession.enrolledCounts);
     enrolledCountsRef.current = savedSession.enrolledCounts;
-    setHiddenFullSections(new Set(savedSession.hiddenFullSectionIds));
+    const restoredHidden =
+      savedSession.phase === 'story_final_grab'
+        ? new Set<string>()
+        : new Set(savedSession.hiddenFullSectionIds);
+    hiddenFullSectionsRef.current = restoredHidden;
+    setHiddenFullSections(restoredHidden);
     setEnrollments(savedSession.enrollments);
     enrollmentsRef.current = savedSession.enrollments;
     setStats(savedSession.stats);
     setJwcActIndex(savedSession.jwcActIndex);
+    setJwcUnread(false);
     setAdjustNoticePublished(savedSession.adjustNoticePublished);
     setCrashNoticePublished(savedSession.crashNoticePublished);
     setCrashSeconds(savedSession.crashSeconds);
-    crashNoticeTargetSecRef.current = rollNoticeTargetSec();
+    crashSecondsRef.current = savedSession.crashSeconds;
+    setFinalGrabSeconds(0);
+    setServerLoad(12);
+    setWafRisk(0);
+    setScriptLogs([]);
+    setScriptRunStats(createEmptyScriptRunStats());
+    setAcceptedWafInterview(false);
+    setNotifications([]);
+    setNetworkLogs([]);
+    setConsoleLogs([]);
+    intelSectionIdsRef.current = new Set();
+    triggeredEventsRef.current = new Set();
+    wasArmedBeforeOpenRef.current = false;
+    recordedResultGenRef.current = -1;
+    lastChatPhaseRef.current = savedSession.phase;
     setSpeedrunTimeLeft(savedSession.speedrunTimeLeft);
     setPhase(savedSession.phase);
     setOpenWindows({
@@ -770,6 +942,157 @@ export default function App() {
     }
   }, [phase, pushPeerMessage]);
 
+  // Record run to multi-run persistent collection when reaching result screen
+  useEffect(() => {
+    if (phase !== 'result') return;
+    if (recordedResultGenRef.current === phaseGenRef.current) return;
+    recordedResultGenRef.current = phaseGenRef.current;
+
+    const items = enrollments
+      .map((e) => {
+        const f = findSection(e.sectionId);
+        return f ? { course: f.course, section: f.section } : null;
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null);
+    const totalCredits = items.reduce((s, x) => s + x.course.credits, 0);
+    const avgRating =
+      items.length > 0
+        ? items.reduce((s, x) => s + x.section.review.rating, 0) / items.length
+        : 0;
+    const { ending, titles } = evaluateEndingAndTitles({
+      mode,
+      role,
+      goalId,
+      enrollments,
+      stats,
+      courses: COURSES,
+      acceptedWafInterview,
+    });
+
+    const recorded = recordRunToCollection(collection, {
+      mode,
+      ending,
+      titles,
+      enrolledCount: items.length,
+      totalCredits,
+      avgRating,
+      elapsedMs: Math.max(0, stats.endTime - stats.startTime),
+    });
+    saveCollection(recorded.next);
+    setCollection(recorded.next);
+    setLastRunUnlock({
+      ending: recorded.newlyUnlockedEnding,
+      titles: recorded.newlyUnlockedTitles,
+    });
+    if (acceptedWafInterview) playAlert();
+    else playCelebrate();
+  }, [phase, mode, role, goalId, enrollments, stats, acceptedWafInterview, collection]);
+
+  // Dynamic campus event: hot section capacity expansion (+15 seats)
+  useEffect(() => {
+    if (!hasActiveSession) return;
+    if (
+      phase !== 'story_re_haixuan_1' &&
+      phase !== 'story_re_haixuan_2' &&
+      phase !== 'story_final_grab' &&
+      phase !== 'speedrun_live'
+    ) {
+      return;
+    }
+    if (triggeredEventsRef.current.has('capacity_expand')) return;
+    const gen = phaseGenRef.current;
+    const delay = phase === 'speedrun_live' ? 16000 + Math.random() * 6000 : 18000 + Math.random() * 9000;
+    const id = window.setTimeout(() => {
+      if (phaseGenRef.current !== gen) return;
+      if (triggeredEventsRef.current.has('capacity_expand')) return;
+      const cand = pickExpansionCandidate(
+        COURSES,
+        enrollmentsRef.current,
+        enrolledCountsRef.current,
+        capacityOverridesRef.current
+      );
+      if (!cand) return;
+      triggeredEventsRef.current.add('capacity_expand');
+      const delta = 15;
+      const nextOverrides = {
+        ...capacityOverridesRef.current,
+        [cand.section.id]: (capacityOverridesRef.current[cand.section.id] ?? 0) + delta,
+      };
+      capacityOverridesRef.current = nextOverrides;
+      setCapacityOverrides(nextOverrides);
+      if (hiddenFullSectionsRef.current.has(cand.section.id)) {
+        const nextHidden = new Set(hiddenFullSectionsRef.current);
+        nextHidden.delete(cand.section.id);
+        hiddenFullSectionsRef.current = nextHidden;
+        setHiddenFullSections(nextHidden);
+      }
+      const dateStr =
+        phaseRef.current === 'story_re_haixuan_1'
+          ? '2026-12-29'
+          : phaseRef.current === 'story_re_haixuan_2'
+          ? '2026-12-30'
+          : phaseRef.current === 'story_final_grab'
+          ? '2026-12-31'
+          : '2026-12-28';
+      const notice = buildCapacityExpandNotice(cand.course, cand.section, delta, dateStr);
+      setDynamicNotices((prev) => [notice, ...prev]);
+      if (activeTabRef.current !== 'jwc') setJwcUnread(true);
+      intelSectionIdsRef.current.add(cand.section.id);
+      pushSystemNotification(
+        '海上浇透大学教务处',
+        `紧急扩容：《${cand.course.name}》（${cand.section.teacher}）临时 +${delta} 名额`,
+        'jwc'
+      );
+      pushPeerMessage(
+        `卧槽！！【${cand.course.name}（${cand.section.teacher}）】刚临时扩招了 ${delta} 个名额，快冲！！`,
+        { peerIdx: 1, intelSectionId: cand.section.id }
+      );
+      logConsole('warn', `[扩容事件] ${cand.course.name}（${cand.section.teacher}）临时 +${delta} 容量`);
+    }, delay);
+    return () => window.clearTimeout(id);
+  }, [phase, hasActiveSession, pushSystemNotification, pushPeerMessage, logConsole]);
+
+  // Dynamic campus event: dorm Wi-Fi drop requiring 5G hotspot recovery
+  useEffect(() => {
+    if (!hasActiveSession) return;
+    if (phase !== 'story_final_grab' && phase !== 'speedrun_live') return;
+    if (triggeredEventsRef.current.has('wifi_drop')) return;
+    const gen = phaseGenRef.current;
+    const delay = 34000 + Math.random() * 12000;
+    const id = window.setTimeout(() => {
+      if (phaseGenRef.current !== gen) return;
+      if (triggeredEventsRef.current.has('wifi_drop')) return;
+      if (wafArrestModalRef.current || chaosRef.current.type !== 'none') return;
+      triggeredEventsRef.current.add('wifi_drop');
+      setTabChaos({ type: 'wifi_drop' }, 'all');
+      playAlert();
+      logNetwork('POST', '/xsxk/zzxkyzb_xkBcZy.html', 'failed', 'ERR_INTERNET_DISCONNECTED', 0);
+      logConsole('error', '[网络事件] SJTU-5G 校园网断开 (ERR_INTERNET_DISCONNECTED)');
+      pushPeerMessage('完了宿舍校园网断了！！赶紧开手机 5G 热点续命！', { peerIdx: 2 });
+    }, delay);
+    return () => window.clearTimeout(id);
+  }, [phase, hasActiveSession, setTabChaos, logNetwork, logConsole, pushPeerMessage]);
+
+  // Dynamic campus event: New Year's Eve countdown egg in Act 7
+  useEffect(() => {
+    if (phase !== 'story_final_grab' || finalGrabSeconds < 45) return;
+    if (triggeredEventsRef.current.has('newyear_countdown')) return;
+    triggeredEventsRef.current.add('newyear_countdown');
+    const gen = phaseGenRef.current;
+    NEW_YEAR_CHAT_BURST.forEach((msg, idx) => {
+      window.setTimeout(() => {
+        if (phaseGenRef.current !== gen) return;
+        pushPeerMessage(msg.text, { peerIdx: msg.peerIdx });
+      }, idx * 950);
+    });
+    pushSystemNotification(
+      '跨年夜彩蛋 · 2027 新年快乐',
+      '别人看烟花，你在正方蹲退课！祝新一年不早八不挂科 🎉',
+      'xuanke'
+    );
+    playCelebrate();
+  }, [phase, finalGrabSeconds, pushPeerMessage, pushSystemNotification]);
+
   // Real drop-seat intel in Act 7 & speedrun_live (genuinely frees 1 seat on a full section!)
   useEffect(() => {
     if (!hasActiveSession) return;
@@ -781,22 +1104,25 @@ export default function App() {
         if (phaseRef.current !== 'story_final_grab' && phaseRef.current !== 'speedrun_live') return;
         const fullCandidates = ALL_SECTIONS.filter((sec) => {
           if (hiddenFullSectionsRef.current.has(sec.id)) return false;
-          if (enrollmentsRef.current.some((e) => e.sectionId === sec.id)) return false;
-          return (enrolledCountsRef.current[sec.id] ?? sec.initialEnrolled) >= sec.capacity;
+          if (enrollmentsRef.current.some((e) => e.courseId === sec.courseId)) return false;
+          const cap = getEffectiveCapacity(sec, capacityOverridesRef.current);
+          return (enrolledCountsRef.current[sec.id] ?? sec.initialEnrolled) >= cap;
         });
         if (fullCandidates.length > 0) {
           const picked = fullCandidates[Math.floor(Math.random() * fullCandidates.length)];
           const info = findSection(picked.id);
           if (info) {
-            const nextCount = Math.max(0, picked.capacity - 1);
+            const cap = getEffectiveCapacity(picked, capacityOverridesRef.current);
+            const nextCount = Math.max(0, cap - 1);
             enrolledCountsRef.current = {
               ...enrolledCountsRef.current,
               [picked.id]: nextCount,
             };
             setEnrolledCounts((prev) => ({ ...prev, [picked.id]: nextCount }));
             intelSectionIdsRef.current.add(picked.id);
+            playNotify();
             pushPeerMessage(
-              `刚退了【${info.course.name}（${info.section.teacher}）】，现在空出 1 个名额 (${nextCount}/${picked.capacity})，手快有！`,
+              `刚退了【${info.course.name}（${info.section.teacher}）】，现在空出 1 个名额 (${nextCount}/${cap})，手快有！`,
               { intelSectionId: picked.id }
             );
             logConsole('log', `[群聊情报] ${info.course.name}（${info.section.teacher}）刚空出 1 个名额`);
@@ -836,7 +1162,7 @@ export default function App() {
       const cfg = scriptConfigRef.current;
 
       if (cfg.targetSectionIds.length === 0) {
-        pushScriptLog('warn', '[WARN] TARGETS 为空，请先在左侧勾选至少一个目标教学班');
+        pushScriptLog('warn', '[WARN] TARGETS 为空，请先在「目标教学班」标签页勾选至少一个目标教学班');
         setScriptRunning(false);
         return;
       }
@@ -846,8 +1172,35 @@ export default function App() {
         return;
       }
 
-      // Auto-stop if every configured target's course is already enrolled
+      // Pause while Wi-Fi drop event is active
+      if (chaosRef.current.type === 'wifi_drop') {
+        pushScriptLog('warn', '[NET] SJTU-5G 校园网断开，请先切换手机 5G 热点...');
+        return;
+      }
+
+      // Pause/wait before 20:45:00 gate opens
       const curPhase = phaseRef.current;
+      if (
+        curPhase === 'speedrun_countdown' ||
+        (curPhase === 'story_2045_crash' && crashSecondsRef.current < 5)
+      ) {
+        if (cfg.scheduledStart) {
+          wasArmedBeforeOpenRef.current = true;
+          pushScriptLog('info', '[ARMED] 定时 20:45:00 精准开跑已就绪，倒计时等待中...');
+        } else {
+          pushScriptLog('info', '[WAIT] 尚未到 20:45:00 开闸时间，脚本待命中...');
+        }
+        return;
+      }
+
+      let armedBoost = false;
+      if (wasArmedBeforeOpenRef.current) {
+        wasArmedBeforeOpenRef.current = false;
+        armedBoost = true;
+        pushScriptLog('ok', '[FIRE] 20:45:00.003 定时精准点火！首轮抢跑加速！');
+      }
+
+      // Auto-stop if every configured target's course is already enrolled
       const isLottery =
         curPhase === 'story_haixuan' ||
         curPhase === 'story_re_haixuan_1' ||
@@ -885,20 +1238,30 @@ export default function App() {
         Math.round(cfg.intervalMs)
       );
 
+      const proxyTag = cfg.useProxyPool
+        ? `[ip=10.162.${10 + Math.floor(Math.random() * 200)}.${2 + Math.floor(Math.random() * 240)}] `
+        : '';
+
       // Server meltdown trigger (>= 95)
       if (nextLoad >= 95) {
         setScriptRunning(false);
+        setWafRisk(Math.min(99, nextRisk));
+        setScriptRunStats((prev) => ({
+          ...prev,
+          timeout: prev.timeout + 1,
+          total: prev.total + 1,
+        }));
         setStats((s) => ({
           ...s,
           serverMeltdowns: (s.serverMeltdowns ?? 0) + 1,
           crashCount: s.crashCount + 1,
-          caughtByWaf: s.caughtByWaf || nextRisk >= 100,
         }));
-        pushScriptLog('err', `[MELTDOWN] 并发过载 (${Math.round(nextLoad)}%)！土豆服务器已被打穿 (502/504)`);
+        playAlert();
+        pushScriptLog('err', `${proxyTag}[MELTDOWN] 并发过载 (${Math.round(nextLoad)}%)！土豆服务器已被打穿 (502/504)`);
         logConsole('error', '[沙盒] 脚本并发打爆服务器，触发全站 502 熔断！');
         setTabChaos(
           { type: 'gateway_error', status: 502, title: 'Bad Gateway', isStoryCrash: true },
-          activeTabRef.current === 'xuanke2' ? 'xuanke2' : 'xuanke'
+          loggedInTabRef.current === 'xuanke2' ? 'xuanke2' : 'xuanke'
         );
         pushPeerMessage('卧槽全炸了！502 Bad Gateway！谁家脚本开核弹了？？', { peerIdx: 4 });
         pushPeerMessage('教务处服务器冒烟了，快去抢选群里发通告！', { peerIdx: 0 });
@@ -919,24 +1282,45 @@ export default function App() {
       if (nextRisk >= 100) {
         setScriptRunning(false);
         setWafArrestModal(true);
+        setScriptRunStats((prev) => ({
+          ...prev,
+          rateLimited: prev.rateLimited + 1,
+          total: prev.total + 1,
+        }));
         setStats((s) => ({ ...s, caughtByWaf: true }));
-        pushScriptLog('err', '[WAF] 403 Forbidden — 您的学号已被教务处异常访问策略锁定！');
+        playAlert();
+        pushScriptLog('err', `${proxyTag}[WAF] 403 Forbidden — 您的学号已被教务处异常访问策略锁定！`);
         logConsole('error', '[WAF] 检测到异常自动化脚本流量，已弹出教务处约谈警告');
         return;
       }
 
       if (nextLoad >= 75 || Math.random() < metrics.banChance) {
+        setScriptRunStats((prev) => ({
+          ...prev,
+          rateLimited: prev.rateLimited + 1,
+          total: prev.total + 1,
+        }));
+        if (!cfg.autoRetry) {
+          setScriptRunning(false);
+          pushScriptLog('warn', `${proxyTag}[429] 触发限流且 AUTO_RETRY=False，脚本已自动停止`);
+          return;
+        }
         pushScriptLog(
           'warn',
-          `[429] x${batchReqs} reqs -> Too Many Requests (load=${Math.round(nextLoad)}%, risk=${Math.round(nextRisk)}%)`
+          `${proxyTag}[429] x${batchReqs} reqs -> Too Many Requests (load=${Math.round(nextLoad)}%, risk=${Math.round(nextRisk)}%)`
         );
         return;
       }
 
       if (curPhase === 'story_2045_crash' || curPhase === 'story_repair_window') {
+        setScriptRunStats((prev) => ({
+          ...prev,
+          timeout: prev.timeout + 1,
+          total: prev.total + 1,
+        }));
         pushScriptLog(
           'warn',
-          `[504] x${batchReqs} reqs -> 当前阶段接口不可写，负载持续飙升 (${Math.round(nextLoad)}%)`
+          `${proxyTag}[504] x${batchReqs} reqs -> 当前阶段接口不可写，负载持续飙升 (${Math.round(nextLoad)}%)`
         );
         return;
       }
@@ -957,15 +1341,31 @@ export default function App() {
             return false;
           }
           const curCnt = enrolledCountsRef.current[secId] ?? info.section.initialEnrolled;
-          return isLottery || curCnt < info.section.capacity;
+          const effCap = getEffectiveCapacity(info.section, capacityOverridesRef.current);
+          return isLottery || curCnt < effCap;
         });
 
-        if (candidateId && Math.random() < (isLottery ? 0.45 : 0.35)) {
+        const grabProb = armedBoost ? 0.9 : isLottery ? 0.45 : 0.35;
+        if (candidateId && Math.random() < grabProb) {
+          if (cfg.bypassCaptcha) {
+            const ocrAcc = Math.max(50, Math.min(98, cfg.ocrAccuracy ?? 85)) / 100;
+            if (Math.random() > ocrAcc) {
+              setScriptRunStats((prev) => ({
+                ...prev,
+                timeout: prev.timeout + 1,
+                total: prev.total + 1,
+              }));
+              pushScriptLog('warn', `${proxyTag}[OCR] 验证码识别失败，重新识别中...`);
+              return;
+            }
+          }
           const info = findSection(candidateId)!;
           const curCnt = enrolledCountsRef.current[candidateId] ?? info.section.initialEnrolled;
-          const nextCounts = { ...enrolledCountsRef.current, [candidateId]: curCnt + 1 };
+          const effCap = getEffectiveCapacity(info.section, capacityOverridesRef.current);
+          const nextCnt = isLottery ? curCnt + 1 : Math.min(effCap, curCnt + 1);
+          const nextCounts = { ...enrolledCountsRef.current, [candidateId]: nextCnt };
           enrolledCountsRef.current = nextCounts;
-          setEnrolledCounts((prev) => ({ ...prev, [candidateId]: curCnt + 1 }));
+          setEnrolledCounts((prev) => ({ ...prev, [candidateId]: nextCnt }));
           const nextEnrollments: Enrollment[] = [
             ...enrollmentsRef.current,
             {
@@ -979,23 +1379,70 @@ export default function App() {
           setEnrollments(nextEnrollments);
           const wasIntel = intelSectionIdsRef.current.has(candidateId);
           if (wasIntel) intelSectionIdsRef.current.delete(candidateId);
+          setScriptRunStats((prev) => ({
+            ...prev,
+            ok: prev.ok + 1,
+            total: prev.total + 1,
+          }));
           setStats((s) => ({
             ...s,
             scriptSuccesses: (s.scriptSuccesses ?? 0) + 1,
             snipedFromChat: (s.snipedFromChat ?? 0) + (wasIntel ? 1 : 0),
           }));
+          playSuccess();
           pushScriptLog(
             'ok',
-            `[200] ${isLottery ? '抢占志愿' : '抢课成功'} -> ${info.course.name}（${info.section.teacher}）`
+            `${proxyTag}[200] ${isLottery ? '抢占志愿' : '抢课成功'} -> ${info.course.name}（${info.section.teacher}）`
           );
           logConsole('log', `[脚本] 成功选入 ${info.course.name}（${info.section.teacher}）`);
           return;
         }
+
+        if (!candidateId) {
+          setScriptRunStats((prev) => ({
+            ...prev,
+            timeout: prev.timeout + 1,
+            total: prev.total + 1,
+          }));
+          const unenrolled = cfg.targetSectionIds
+            .map((secId) => findSection(secId))
+            .filter(
+              (info): info is NonNullable<typeof info> =>
+                Boolean(info) &&
+                !enrollmentsRef.current.some((e) => e.courseId === info!.course.id)
+            );
+          const allHidden =
+            unenrolled.length > 0 &&
+            unenrolled.every((info) => hiddenFullSectionsRef.current.has(info.section.id));
+          const allConflict =
+            unenrolled.length > 0 &&
+            unenrolled.every((info) =>
+              enrollmentsRef.current.some((e) => {
+                const ex = findSection(e.sectionId);
+                return ex ? hasTimeOverlap(ex.section, info.section) : false;
+              })
+            );
+          const reason = allHidden
+            ? '目标教学班本轮已满额隐藏'
+            : allConflict
+            ? '剩余目标均与已选课程时间冲突'
+            : '剩余目标暂无空余名额，继续轮询蹲捡漏';
+          pushScriptLog(
+            'info',
+            `${proxyTag}[POLL] x${batchReqs} -> ${reason} (load=${Math.round(nextLoad)}% risk=${Math.round(nextRisk)}%)`
+          );
+          return;
+        }
       }
 
+      setScriptRunStats((prev) => ({
+        ...prev,
+        ok: prev.ok + 1,
+        total: prev.total + 1,
+      }));
       pushScriptLog(
         'info',
-        `[POST] x${batchReqs} -> /xsxk/zzxkyzb_xkBcZy.html (${targetId}) load=${Math.round(nextLoad)}% risk=${Math.round(nextRisk)}%`
+        `${proxyTag}[POST] x${batchReqs} -> /xsxk/zzxkyzb_xkBcZy.html (${targetId}) load=${Math.round(nextLoad)}% risk=${Math.round(nextRisk)}%`
       );
     }, 1000);
     return () => window.clearInterval(id);
@@ -1017,7 +1464,7 @@ export default function App() {
   // Speedrun timer
   useEffect(() => {
     if (phase !== 'speedrun_countdown' && phase !== 'speedrun_live') return;
-    if (!hasActiveSession || speedrunTimeLeft === null) return;
+    if (!hasActiveSession || speedrunTimeLeft === null || wafArrestModal) return;
     if (speedrunTimeLeft <= 0) {
       phaseGenRef.current += 1;
       if (phase === 'speedrun_countdown') {
@@ -1025,6 +1472,7 @@ export default function App() {
         setSpeedrunTimeLeft(90);
         logConsole('log', '20:45:00 开闸！纯抢选正式开始');
       } else {
+        setScriptRunning(false);
         setTabChaos({ type: 'none' });
         setGhostSectionId(null);
         setStats((s) => ({ ...s, endTime: Date.now() }));
@@ -1037,7 +1485,7 @@ export default function App() {
       1000
     );
     return () => window.clearTimeout(id);
-  }, [phase, hasActiveSession, speedrunTimeLeft, setTabChaos, logConsole]);
+  }, [phase, hasActiveSession, speedrunTimeLeft, wafArrestModal, setTabChaos, logConsole]);
 
   // Bot activity
   useEffect(() => {
@@ -1055,15 +1503,21 @@ export default function App() {
             if (hiddenFullSections.has(s.id)) continue;
             const cur = next[s.id] ?? s.initialEnrolled;
             if (isLottery) {
-              const target = Math.round(s.capacity * s.botDemand);
+              const target = Math.round(
+                getEffectiveCapacity(s, capacityOverridesRef.current) * s.botDemand
+              );
               if (cur < target && Math.random() < 0.45) {
                 next[s.id] = cur + Math.max(1, Math.round((target - cur) * 0.12));
               }
             } else {
-              if (cur < s.capacity && Math.random() < 0.24 + s.botSpeed * 0.22) {
+              const cap = getEffectiveCapacity(s, capacityOverridesRef.current);
+              if (cur < cap && Math.random() < 0.24 + s.botSpeed * 0.22) {
                 next[s.id] = cur + 1;
-              } else if (cur >= s.capacity && Math.random() < 0.08 && s.review.rating >= 4.0) {
-                next[s.id] = s.capacity - 1;
+                if (next[s.id] >= cap) {
+                  intelSectionIdsRef.current.delete(s.id);
+                }
+              } else if (cur >= cap && Math.random() < 0.08 && s.review.rating >= 4.0) {
+                next[s.id] = cap - 1;
               }
             }
           }
@@ -1097,6 +1551,7 @@ export default function App() {
       clickTimesRef.current = [];
       setStats((s) => ({ ...s, rateLimitCount: s.rateLimitCount + 1 }));
       setTabChaos({ type: 'rate_limit', secondsLeft: 5 }, 'all');
+      playError();
       logNetwork('POST', '/xsxk/zzxkyzb_xkBcZy.html', 429, 'Too Many Requests', 24);
       logConsole('error', 'HTTP 429 Too Many Requests: 触发临时访问频率限制 (5s)');
       return true;
@@ -1114,7 +1569,8 @@ export default function App() {
     if (
       chaos.type === 'ajax_loading' ||
       chaos.type === 'browser_hang' ||
-      chaos.type === 'rate_limit'
+      chaos.type === 'rate_limit' ||
+      chaos.type === 'wifi_drop'
     ) {
       return;
     }
@@ -1300,7 +1756,7 @@ export default function App() {
           logConsole('warn', 'JSESSIONID 失效，已重定向至登录页');
           setTabChaos({ type: 'none' });
           setCrashPortalMode('not_open');
-          setLoggedInTab('none');
+          setLoggedInTab((prev) => (prev === targetTab ? 'none' : prev));
           setSessionDroppedTabs((p) => ({ ...p, [targetTab]: true }));
           setKickedTabs((p) => ({ ...p, [targetTab]: false }));
           break;
@@ -1477,7 +1933,7 @@ export default function App() {
           logConsole('warn', '选课接口返回 302，会话已掉线');
           setTabChaos({ type: 'none' });
           setCrashPortalMode('not_open');
-          setLoggedInTab('none');
+          setLoggedInTab((prev) => (prev === targetTab ? 'none' : prev));
           setSessionDroppedTabs((p) => ({ ...p, [targetTab]: true }));
           setKickedTabs((p) => ({ ...p, [targetTab]: false }));
           setStats((s) => ({ ...s, crashCount: s.crashCount + 1 }));
@@ -1562,7 +2018,8 @@ export default function App() {
     if (
       chaos.type === 'rate_limit' ||
       chaos.type === 'ajax_loading' ||
-      chaos.type === 'browser_hang'
+      chaos.type === 'browser_hang' ||
+      chaos.type === 'wifi_drop'
     ) {
       return;
     }
@@ -1579,6 +2036,7 @@ export default function App() {
       return f ? hasTimeOverlap(f.section, section) : false;
     });
     if (conflict) {
+      playError();
       setToast({ type: 'error', text: '与已选课程存在时间冲突！' });
       return;
     }
@@ -1603,8 +2061,10 @@ export default function App() {
           return;
         }
         const cur = enrolledCountsRef.current[section.id] ?? section.initialEnrolled;
-        if (!isLottery && cur >= section.capacity) {
-          setToast({ type: 'error', text: `该教学班人数已满（${cur}/${section.capacity}）！` });
+        const effCap = getEffectiveCapacity(section, capacityOverridesRef.current);
+        if (!isLottery && cur >= effCap) {
+          playError();
+          setToast({ type: 'error', text: `该教学班人数已满（${cur}/${effCap}）！` });
           return;
         }
         const ghostChance = !isLottery && lagLevel >= 1 ? (lagLevel === 1 ? 0.1 : 0.16) : 0;
@@ -1624,12 +2084,16 @@ export default function App() {
           }, 3000 + Math.random() * 1200);
           return;
         }
-        const nextCounts = { ...enrolledCountsRef.current, [section.id]: cur + 1 };
+        const nextCountVal = isLottery ? cur + 1 : Math.min(effCap, cur + 1);
+        const nextCounts = { ...enrolledCountsRef.current, [section.id]: nextCountVal };
         enrolledCountsRef.current = nextCounts;
-        setEnrolledCounts((prev) => ({
-          ...prev,
-          [section.id]: (prev[section.id] ?? section.initialEnrolled) + 1,
-        }));
+        setEnrolledCounts((prev) => {
+          const prevVal = prev[section.id] ?? section.initialEnrolled;
+          return {
+            ...prev,
+            [section.id]: isLottery ? prevVal + 1 : Math.min(effCap, prevVal + 1),
+          };
+        });
         const nextEnrollments: Enrollment[] = [
           ...latestEnrollments,
           {
@@ -1646,6 +2110,7 @@ export default function App() {
         }
         enrollmentsRef.current = nextEnrollments;
         setEnrollments(nextEnrollments);
+        playSuccess();
         logConsole('log', `${isLottery ? '已加入志愿' : '选课成功'}：${course.name}（${section.teacher}）`);
         setToast({
           type: 'success',
@@ -1697,6 +2162,7 @@ export default function App() {
       courses: COURSES,
       allSections: ALL_SECTIONS,
       hideFullAfter,
+      capacityOverrides: capacityOverridesRef.current,
     });
     enrollmentsRef.current = result.after;
     enrolledCountsRef.current = result.updatedCounts;
@@ -1709,6 +2175,8 @@ export default function App() {
       lotteryLost: s.lotteryLost + result.lost.length,
     }));
     logConsole('log', `${title}：中签 ${result.won.length} 门，未中 ${result.lost.length} 门`);
+    if (result.won.length > 0) playSuccess();
+    else if (result.lost.length > 0) playError();
     setLotteryModal({
       title,
       before: result.before,
@@ -1723,6 +2191,11 @@ export default function App() {
 
   const handleTaskbarAction = () => {
     if (transitionText || lotteryModal) return;
+    if (scriptRunning) {
+      setScriptRunning(false);
+      pushScriptLog('info', '[INFO] 选课阶段切换，脚本已自动暂停');
+    }
+    setPortalFocusTarget(null);
     setToast(null);
     setSysToast(null);
     setShowTimetableModal(false);
@@ -1806,7 +2279,7 @@ export default function App() {
       return;
     }
     if (activeTab !== 'xuanke' && activeTab !== 'xuanke2') return;
-    if (chaos.type === 'rate_limit') return;
+    if (chaos.type === 'rate_limit' || chaos.type === 'wifi_drop') return;
     if (checkRateLimit()) return;
     const targetTab: 'xuanke' | 'xuanke2' = activeTab;
     const isTabLoggedIn = loggedInTab === activeTab;
@@ -1886,7 +2359,8 @@ export default function App() {
     if (
       chaos.type === 'rate_limit' ||
       chaos.type === 'browser_hang' ||
-      chaos.type === 'ajax_loading'
+      chaos.type === 'ajax_loading' ||
+      chaos.type === 'wifi_drop'
     ) {
       return;
     }
@@ -2029,10 +2503,15 @@ export default function App() {
       case 'speedrun_countdown':
         return {
           date: '2026/12/28',
-          time: `20:44:${String(60 - (speedrunTimeLeft ?? 5)).padStart(2, '0')}`,
+          time: formatClockSec(20 * 3600 + 44 * 60 + 55, Math.max(0, 5 - (speedrunTimeLeft ?? 5))),
+        };
+      case 'speedrun_live':
+        return {
+          date: '2026/12/28',
+          time: formatClockSec(20 * 3600 + 45 * 60, Math.max(0, 90 - (speedrunTimeLeft ?? 90))),
         };
       default:
-        return { date: '2026/12/28', time: '20:45' };
+        return { date: '2026/12/28', time: '20:45:00' };
     }
   };
 
@@ -2062,46 +2541,69 @@ export default function App() {
 
   if (phase === 'start') {
     return (
-      <StartScreen
-        mode={mode}
-        onModeChange={setMode}
-        role={role}
-        onRoleChange={setRole}
-        goalId={goalId}
-        onGoalChange={setGoalId}
-        lagLevel={lagLevel}
-        onLagChange={setLagLevel}
-        profile={profile}
-        onProfileChange={setProfile}
-        enableTutorial={enableTutorial}
-        onToggleTutorial={setEnableTutorial}
-        savedSession={savedSession}
-        onResumeSaved={handleResumeSaved}
-        onClearSaved={handleClearSaved}
-        onStart={startSimulation}
-      />
+      <>
+        <StartScreen
+          mode={mode}
+          onModeChange={setMode}
+          role={role}
+          onRoleChange={setRole}
+          goalId={goalId}
+          onGoalChange={setGoalId}
+          lagLevel={lagLevel}
+          onLagChange={setLagLevel}
+          profile={profile}
+          onProfileChange={setProfile}
+          enableTutorial={enableTutorial}
+          onToggleTutorial={setEnableTutorial}
+          savedSession={savedSession}
+          onResumeSaved={handleResumeSaved}
+          onClearSaved={handleClearSaved}
+          collection={collection}
+          onOpenCollection={() => setCollectionModalOpen(true)}
+          onStart={startSimulation}
+        />
+        {collectionModalOpen && (
+          <CollectionModal
+            collection={collection}
+            onReset={() => setCollection(clearCollection())}
+            onClose={() => setCollectionModalOpen(false)}
+          />
+        )}
+      </>
     );
   }
 
   if (phase === 'result') {
     return (
-      <ResultReport
-        mode={mode}
-        role={role}
-        goalId={goalId}
-        acceptedWafInterview={acceptedWafInterview}
-        profile={profile}
-        enrollments={enrollments}
-        stats={stats}
-        onRestart={(m) => {
-          phaseGenRef.current += 1;
-          resetAct3State();
-          resetCommonUi();
-          setAcceptedWafInterview(false);
-          setMode(m);
-          setPhase('start');
-        }}
-      />
+      <>
+        <ResultReport
+          mode={mode}
+          role={role}
+          goalId={goalId}
+          acceptedWafInterview={acceptedWafInterview}
+          newlyUnlockedEnding={lastRunUnlock.ending}
+          newlyUnlockedTitles={lastRunUnlock.titles}
+          onOpenCollection={() => setCollectionModalOpen(true)}
+          profile={profile}
+          enrollments={enrollments}
+          stats={stats}
+          onRestart={(m) => {
+            phaseGenRef.current += 1;
+            resetAct3State();
+            resetCommonUi();
+            setAcceptedWafInterview(false);
+            setMode(m);
+            setPhase('start');
+          }}
+        />
+        {collectionModalOpen && (
+          <CollectionModal
+            collection={collection}
+            onReset={() => setCollection(clearCollection())}
+            onClose={() => setCollectionModalOpen(false)}
+          />
+        )}
+      </>
     );
   }
 
@@ -2177,6 +2679,7 @@ export default function App() {
           profile={profile}
           phase={phase}
           enrolledCounts={enrolledCounts}
+          capacityOverrides={capacityOverrides}
           hiddenFullSections={hiddenFullSections}
           enrollments={enrollments}
           toast={toast}
@@ -2189,6 +2692,7 @@ export default function App() {
           onRequestDrop={(id) => setDropTargetId(id)}
           onOpenTimetableModal={() => setShowTimetableModal(true)}
           focusTarget={portalFocusTarget}
+          onConsumeFocusTarget={() => setPortalFocusTarget(null)}
           onLazyExpand={(cb) => {
             if (lagLevel >= 1) {
               withRealisticAjax('正在加载...', cb, false, '/xsxk/zzxkyzb_cxJxbWithKchZzxkYzb.html', 'GET');
@@ -2224,9 +2728,15 @@ export default function App() {
           if (t === 'jwc') setJwcUnread(false);
         }}
         onOpenSecondXuankeTab={() => {
+          if (hasSecondXuankeTab) {
+            if (activeTab !== 'xuanke2') {
+              setActiveTab('xuanke2');
+            }
+            return;
+          }
           setHasSecondXuankeTab(true);
           setActiveTab('xuanke2');
-          if (chaos.type !== 'rate_limit') setTabChaos({ type: 'none' });
+          if (chaos.type !== 'rate_limit' && chaos.type !== 'wifi_drop') setTabChaos({ type: 'none' });
           if (loggedInTab === 'xuanke') {
             setLoggedInTab('xuanke2');
             setKickedTabs({ xuanke: true, xuanke2: false });
@@ -2260,6 +2770,15 @@ export default function App() {
               onDismissCrash={() => setTabChaos({ type: 'none' })}
               onWaitUnresponsive={handleWaitUnresponsive}
               onKillUnresponsive={handleKillUnresponsive}
+              onRecoverWifi={() => {
+                setTabChaos({ type: 'none' });
+                setUsingHotspot(true);
+                setStats((s) => ({ ...s, wifiRecovered: (s.wifiRecovered ?? 0) + 1 }));
+                playSuccess();
+                logConsole('log', '[网络恢复] 已切换手机 5G 热点，继续选课！');
+                setToast({ type: 'success', text: '已切换手机 5G 热点，网络已恢复！' });
+                pushPeerMessage('我也开热点续命了，流量燃烧中 🔥', { peerIdx: 2 });
+              }}
             />
           ) : undefined
         }
@@ -2270,7 +2789,10 @@ export default function App() {
             networkLogs={networkLogs}
             onChange={(next) => {
               setJwcOverride(next);
-              if (activeTab !== 'jwc') {
+              const hasOverride = Boolean(
+                next.customTitle || next.customBody || next.customDate || next.customSigner
+              );
+              if (hasOverride && activeTab !== 'jwc') {
                 setActiveTab('jwc');
                 setJwcUnread(false);
               }
@@ -2288,6 +2810,9 @@ export default function App() {
             courses={COURSES}
             selectedSectionId={currentCommunitySectionId}
             onSelectSection={navigateCommunity}
+            wishlistSectionIds={wishlistSectionIds}
+            onToggleWishlist={handleToggleWishlist}
+            onJumpToPortal={handleJumpToPortal}
           />
         )}
         {activeTab === 'jwc' && (
@@ -2295,6 +2820,7 @@ export default function App() {
             actIndex={jwcActIndex}
             override={jwcOverride}
             selectedNoticeId={currentJwcNoticeId}
+            extraNotices={dynamicNotices}
             onSelectNotice={navigateJwc}
             onNoticeViewed={() => setJwcUnread(false)}
           />
@@ -2315,7 +2841,7 @@ export default function App() {
         notifications={notifications}
         onNotificationClick={(target) => {
           setSysToast(null);
-          setTabChaos({ type: 'none' });
+          if (chaosRef.current.type !== 'wifi_drop') setTabChaos({ type: 'none' });
           if (target) {
             setActiveTab(target);
             if (target === 'jwc') setJwcUnread(false);
@@ -2337,6 +2863,9 @@ export default function App() {
         speedrunSecondsLeft={
           phase === 'speedrun_countdown' || phase === 'speedrun_live' ? speedrunTimeLeft : null
         }
+        muted={soundMuted}
+        onToggleMute={handleToggleMute}
+        usingHotspot={usingHotspot}
       />
 
       {openWindows.chat && (
@@ -2344,6 +2873,8 @@ export default function App() {
           messages={chatMessages}
           courses={COURSES}
           enrolledCounts={enrolledCounts}
+          capacityOverrides={capacityOverrides}
+          enrolledCourseIds={new Set(enrollments.map((e) => e.courseId))}
           onSendMessage={handleSendChatMessage}
           onJumpToPortal={(secId) => {
             setActiveTab(
@@ -2374,6 +2905,12 @@ export default function App() {
           courses={COURSES}
           notes={notepadText}
           onNotesChange={setNotepadText}
+          wishlistSectionIds={wishlistSectionIds}
+          onRemoveWishlist={handleToggleWishlist}
+          onClearWishlist={() => setWishlistSectionIds([])}
+          onJumpToPortal={handleJumpToPortal}
+          role={role}
+          onSyncWishlistToScript={handleSyncWishlistToScript}
           onClose={() => setOpenWindows((prev) => ({ ...prev, notepad: false }))}
           zIndex={620 + windowOrder.indexOf('notepad') * 10}
           onFocus={() => focusWindow('notepad')}
@@ -2384,9 +2921,14 @@ export default function App() {
         <ScriptTerminalWindow
           courses={COURSES}
           enrolledCourseIds={new Set(enrollments.map((e) => e.courseId))}
+          hiddenFullSections={hiddenFullSections}
+          studentId={profile.studentId || '114514'}
           isLoggedIn={hasActiveSession}
           config={scriptConfig}
-          onConfigChange={setScriptConfig}
+          onConfigChange={(next) => {
+            scriptConfigRef.current = next;
+            setScriptConfig(next);
+          }}
           running={scriptRunning}
           onToggleRunning={() => {
             if (scriptRunning) {
@@ -2394,18 +2936,20 @@ export default function App() {
               pushScriptLog('warn', '已手动停止脚本。');
               return;
             }
-            if (scriptConfig.targetSectionIds.length === 0) {
-              pushScriptLog('warn', '[WARN] TARGETS 为空，请先在左侧勾选至少一个目标教学班');
+            const curCfg = scriptConfigRef.current;
+            if (curCfg.targetSectionIds.length === 0) {
+              pushScriptLog('warn', '[WARN] TARGETS 为空，请先在「目标教学班」标签页勾选至少一个目标教学班');
               return;
             }
             setScriptRunning(true);
             pushScriptLog(
               'info',
-              `启动模拟并发 (${scriptConfig.threads} 线程 / ${scriptConfig.intervalMs}ms)...`
+              `启动模拟并发 (${curCfg.threads} 线程 / ${curCfg.intervalMs}ms)...`
             );
           }}
           serverLoad={serverLoad}
           wafRisk={wafRisk}
+          runStats={scriptRunStats}
           logs={scriptLogs}
           onClearLogs={() => setScriptLogs([])}
           onClose={() => setOpenWindows((prev) => ({ ...prev, script: false }))}
@@ -2446,6 +2990,7 @@ export default function App() {
                 type="button"
                 className="zf-op-btn drop"
                 onClick={() => {
+                  setScriptRunning(false);
                   setWafArrestModal(false);
                   setAcceptedWafInterview(true);
                   setStats((s) => ({ ...s, endTime: Date.now() }));
@@ -2465,18 +3010,20 @@ export default function App() {
           role="button"
           tabIndex={0}
           onClick={() => {
+            const target = sysToast.targetTab ?? 'jwc';
             setSysToast(null);
-            setTabChaos({ type: 'none' });
-            setActiveTab('jwc');
-            setJwcUnread(false);
+            if (chaosRef.current.type !== 'wifi_drop') setTabChaos({ type: 'none' });
+            setActiveTab(target);
+            if (target === 'jwc') setJwcUnread(false);
             setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
           }}
           onKeyDown={(e) => {
             if (e.key === 'Enter' || e.key === ' ') {
+              const target = sysToast.targetTab ?? 'jwc';
               setSysToast(null);
-              setTabChaos({ type: 'none' });
-              setActiveTab('jwc');
-              setJwcUnread(false);
+              if (chaosRef.current.type !== 'wifi_drop') setTabChaos({ type: 'none' });
+              setActiveTab(target);
+              if (target === 'jwc') setJwcUnread(false);
               setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
             }
           }}
@@ -2526,6 +3073,7 @@ export default function App() {
             const { nextPhase, nextTransition } = lotteryModal;
             setLotteryModal(null);
             const apply = () => {
+              setPortalFocusTarget(null);
               setPhase(nextPhase);
               setActiveTab(
                 loggedInTabRef.current === 'xuanke2' && hasSecondXuankeTab ? 'xuanke2' : 'xuanke'
@@ -2535,8 +3083,11 @@ export default function App() {
                 crashDeckRef.current = buildCrashDeck(true);
                 logConsole('warn', '已进入 12/28 20:44:55 抢选阶段');
               } else if (nextPhase === 'story_final_grab') {
+                const empty = new Set<string>();
+                hiddenFullSectionsRef.current = empty;
+                setHiddenFullSections(empty);
                 setFinalGrabSeconds(0);
-                logConsole('log', '已进入 12/31 20:45:00 跨年夜抢选后半阶段');
+                logConsole('log', '已进入 12/31 20:45:00 跨年夜抢选后半阶段（已重新开放全部教学班）');
               }
             };
             if (nextTransition) flashTransition(nextTransition, apply);

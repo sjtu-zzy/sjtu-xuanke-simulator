@@ -9,6 +9,9 @@ interface CommunityTabProps {
   courses: Course[];
   selectedSectionId: string | null;
   onSelectSection: (sectionId: string | null) => void;
+  wishlistSectionIds?: string[];
+  onToggleWishlist?: (sectionId: string) => void;
+  onJumpToPortal?: (sectionId: string) => void;
 }
 
 function buildRatingDistribution(rating: number, comments: ReviewComment[]): number[] {
@@ -37,7 +40,12 @@ export const CommunityTab: React.FC<CommunityTabProps> = ({
   courses,
   selectedSectionId,
   onSelectSection,
+  wishlistSectionIds = [],
+  onToggleWishlist,
+  onJumpToPortal,
 }) => {
+  const wishlistSet = useMemo(() => new Set(wishlistSectionIds), [wishlistSectionIds]);
+  const [copiedCode, setCopiedCode] = useState(false);
   const [query, setQuery] = useState('');
   const [cat, setCat] = useState<'all' | CourseCategory>('all');
   const [listSort, setListSort] = useState<ListSort>('rating_desc');
@@ -132,9 +140,10 @@ export const CommunityTab: React.FC<CommunityTabProps> = ({
 
   const displayedComments = useMemo(() => {
     if (!selected) return [];
-    const custom = (userComments[selected.section.id] ?? []).map((c, i) => ({
+    const customList = userComments[selected.section.id] ?? [];
+    const custom = customList.map((c, i) => ({
       comment: c,
-      key: `${selected.section.id}-u-${i}-${c.content.slice(0, 8)}`,
+      key: `${selected.section.id}-u-${customList.length - 1 - i}`,
       isMine: true,
     }));
     const builtIn = selected.section.review.comments.map((c, i) => ({
@@ -237,6 +246,42 @@ export const CommunityTab: React.FC<CommunityTabProps> = ({
                   {selected.section.review.reviewCount + (userComments[selected.section.id]?.length ?? 0)} 条点评
                 </div>
               </div>
+            </div>
+
+            <div className="cm-detail-actions">
+              {onToggleWishlist && (
+                <button
+                  type="button"
+                  className={`cm-wish-btn ${wishlistSet.has(selected.section.id) ? 'active' : ''}`}
+                  onClick={() => onToggleWishlist(selected.section.id)}
+                >
+                  {wishlistSet.has(selected.section.id) ? '✓ 已在备选清单' : '★ 加入备选清单'}
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn-zf-reset"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(selected.course.code);
+                    setCopiedCode(true);
+                    window.setTimeout(() => setCopiedCode(false), 1800);
+                  } catch {
+                    // ignore clipboard failure
+                  }
+                }}
+              >
+                {copiedCode ? '已复制课号 ✓' : `复制课号 (${selected.course.code})`}
+              </button>
+              {onJumpToPortal && (
+                <button
+                  type="button"
+                  className="btn-zf-query"
+                  onClick={() => onJumpToPortal(selected.section.id)}
+                >
+                  去选课页查看 →
+                </button>
+              )}
             </div>
 
             <div className="cm-dist-box">
@@ -404,9 +449,14 @@ export const CommunityTab: React.FC<CommunityTabProps> = ({
                   >
                     <div className="cm-card-top">
                       <span className="cm-card-code">{course.code}</span>
-                      <span className={`rating-chip ${cls}`}>
-                        {section.review.rating.toFixed(1)}
-                      </span>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                        {wishlistSet.has(section.id) && (
+                          <span className="cm-wish-badge">★ 备选</span>
+                        )}
+                        <span className={`rating-chip ${cls}`}>
+                          {section.review.rating.toFixed(1)}
+                        </span>
+                      </div>
                     </div>
                     <div className="cm-card-title">{course.name}</div>
                     <div className="cm-card-meta">

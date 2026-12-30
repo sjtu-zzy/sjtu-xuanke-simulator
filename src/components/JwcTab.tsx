@@ -6,6 +6,7 @@ interface JwcTabProps {
   actIndex: number; // 1..8
   override: JwcOverride;
   selectedNoticeId: string | null;
+  extraNotices?: NoticeItem[];
   onSelectNotice: (noticeId: string) => void;
   onNoticeViewed: (noticeId: string) => void;
 }
@@ -14,6 +15,7 @@ export const JwcTab: React.FC<JwcTabProps> = ({
   actIndex,
   override,
   selectedNoticeId,
+  extraNotices = [],
   onSelectNotice,
   onNoticeViewed,
 }) => {
@@ -21,8 +23,11 @@ export const JwcTab: React.FC<JwcTabProps> = ({
   const [previewOpen, setPreviewOpen] = useState(false);
 
   const notices = useMemo(
-    () => JWC_NOTICES.filter((n) => n.unlockedAtAct <= actIndex),
-    [actIndex]
+    () => [
+      ...extraNotices,
+      ...JWC_NOTICES.filter((n) => n.unlockedAtAct <= actIndex),
+    ],
+    [actIndex, extraNotices]
   );
 
   const activeNotice: NoticeItem | null =
