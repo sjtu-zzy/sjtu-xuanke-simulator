@@ -3125,8 +3125,8 @@ select {
 
 /* ================= Script Terminal Window (grab_course.py) ================= */
 .script-term-win {
-  width: 760px;
-  height: 480px;
+  width: 860px;
+  height: 520px;
   background: #0f172a;
   border: 1px solid #334155;
   color: #e2e8f0;
@@ -3163,7 +3163,7 @@ select {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 355px 1fr;
+  grid-template-columns: 440px 1fr;
 }
 
 @media (max-width: 780px) {
@@ -3298,30 +3298,183 @@ select {
 
 .script-target-list {
   display: grid;
-  gap: 6px;
+  gap: 8px;
   max-height: 180px;
   overflow-y: auto;
   border: 1px solid #1e293b;
   background: #0b1120;
   border-radius: 5px;
-  padding: 6px 8px;
+  padding: 8px 10px;
+}
+
+.script-target-list.full {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+  border: none;
+  border-radius: 0;
+  padding: 8px 10px 14px;
+  align-content: start;
+}
+
+.script-config-target-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 11px;
+  border: 1px solid #334155;
+  background: #1e293b;
+  border-radius: 6px;
+  font-size: 12px;
+  color: #e2e8f0;
+}
+
+.script-goto-targets-btn {
+  border: 1px solid #38bdf8;
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
+  border-radius: 5px;
+  padding: 4px 10px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.script-goto-targets-btn:hover {
+  background: rgba(56, 189, 248, 0.28);
+  color: #e0f2fe;
+}
+
+.script-targets-pane {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: #0b1120;
+}
+
+.script-targets-toolbar {
+  padding: 10px 10px 8px;
+  border-bottom: 1px solid #1e293b;
+  background: #111827;
+  display: grid;
+  gap: 7px;
+  flex-shrink: 0;
+}
+
+.script-targets-row2 {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.script-cat-pills {
+  display: flex;
+  gap: 4px;
+}
+
+.script-cat-pill {
+  border: 1px solid #334155;
+  background: #0f172a;
+  color: #94a3b8;
+  border-radius: 99px;
+  padding: 2px 9px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.script-cat-pill.active {
+  border-color: #38bdf8;
+  background: #0c4a6e;
+  color: #e0f2fe;
+  font-weight: 600;
+}
+
+.script-target-group {
+  display: grid;
+  gap: 4px;
 }
 
 .script-target-course {
-  font-size: 11px;
+  font-size: 11.5px;
   color: #7dd3fc;
   font-weight: 600;
-  margin-bottom: 2px;
+  margin-bottom: 1px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.script-course-credits {
+  font-size: 10.5px;
+  color: #64748b;
+  font-weight: 400;
 }
 
 .script-target-item {
   display: flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 11px;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 11.5px;
   color: #cbd5e1;
   cursor: pointer;
-  padding: 1px 0;
+  padding: 6px 8px;
+  border: 1px solid #1e293b;
+  border-radius: 5px;
+  background: #0f172a;
+  white-space: normal;
+}
+
+.script-target-item:hover {
+  border-color: #334155;
+  background: #162033;
+}
+
+.script-target-item.checked {
+  border-color: rgba(56, 189, 248, 0.55);
+  background: rgba(12, 74, 110, 0.35);
+}
+
+.script-target-item input[type='checkbox'] {
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
+.script-target-main {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.script-target-line1 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.script-target-line1 strong {
+  color: #f1f5f9;
+  font-size: 12px;
+}
+
+.script-target-rating {
+  font-size: 10.5px;
+  color: #fbbf24;
+  font-weight: 600;
+}
+
+.script-target-line2 {
+  font-size: 10.5px;
+  color: #94a3b8;
+  line-height: 1.35;
+  word-break: break-word;
 }
 
 .script-sec-id {
