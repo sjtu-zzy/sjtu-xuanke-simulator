@@ -67,6 +67,13 @@ export function loadSession(): SavedSessionState | null {
       savedAt: typeof parsed.savedAt === 'number' ? parsed.savedAt : Date.now(),
       mode: parsed.mode,
       lagLevel: parsed.lagLevel,
+      role: parsed.role === 'scripter' ? 'scripter' : 'manual',
+      goalId:
+        parsed.goalId === 'gpa_king' ||
+        parsed.goalId === 'sleep_lover' ||
+        parsed.goalId === 'speed_survivor'
+          ? parsed.goalId
+          : 'free',
       profile: {
         name: parsed.profile.name.trim() || '张三',
         studentId: parsed.profile.studentId.trim() || '114514',
@@ -76,7 +83,21 @@ export function loadSession(): SavedSessionState | null {
       enrolledCounts: parsed.enrolledCounts,
       hiddenFullSectionIds: parsed.hiddenFullSectionIds.filter((x): x is string => typeof x === 'string'),
       enrollments: parsed.enrollments,
-      stats: parsed.stats,
+      stats: {
+        startTime: parsed.stats.startTime,
+        endTime: typeof parsed.stats.endTime === 'number' ? parsed.stats.endTime : parsed.stats.startTime,
+        crashCount: typeof parsed.stats.crashCount === 'number' ? parsed.stats.crashCount : 0,
+        kickoutCount: typeof parsed.stats.kickoutCount === 'number' ? parsed.stats.kickoutCount : 0,
+        rateLimitCount: typeof parsed.stats.rateLimitCount === 'number' ? parsed.stats.rateLimitCount : 0,
+        lotteryWon: typeof parsed.stats.lotteryWon === 'number' ? parsed.stats.lotteryWon : 0,
+        lotteryLost: typeof parsed.stats.lotteryLost === 'number' ? parsed.stats.lotteryLost : 0,
+        droppedCount: typeof parsed.stats.droppedCount === 'number' ? parsed.stats.droppedCount : 0,
+        scriptRequests: typeof parsed.stats.scriptRequests === 'number' ? parsed.stats.scriptRequests : 0,
+        scriptSuccesses: typeof parsed.stats.scriptSuccesses === 'number' ? parsed.stats.scriptSuccesses : 0,
+        serverMeltdowns: typeof parsed.stats.serverMeltdowns === 'number' ? parsed.stats.serverMeltdowns : 0,
+        caughtByWaf: Boolean(parsed.stats.caughtByWaf),
+        snipedFromChat: typeof parsed.stats.snipedFromChat === 'number' ? parsed.stats.snipedFromChat : 0,
+      },
       jwcActIndex: typeof parsed.jwcActIndex === 'number' ? parsed.jwcActIndex : 1,
       adjustNoticePublished: Boolean(parsed.adjustNoticePublished),
       crashNoticePublished: Boolean(parsed.crashNoticePublished),

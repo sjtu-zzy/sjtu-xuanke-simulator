@@ -1,0 +1,114 @@
+import { ChallengeGoalId, Course, EndingInfo, Enrollment, GameMode, GameStats, PlayerRole, Section } from '../types';
+import { evaluateChallengeGoal, GoalEvaluation } from '../data/challenges';
+import { countEarlyEightSlots } from './schedule';
+
+export interface EndingEvaluation {
+  ending: EndingInfo;
+  titles: string[];
+  goalResult: GoalEvaluation;
+}
+
+export function evaluateEndingAndTitles(params: {
+  mode: GameMode;
+  role: PlayerRole;
+  goalId: ChallengeGoalId;
+  enrollments: Enrollment[];
+  stats: GameStats;
+  courses: Course[];
+  acceptedWafInterview?: boolean;
+}): EndingEvaluation {
+  const { mode, role, goalId, enrollments, stats, courses, acceptedWafInterview } = params;
+  const items: { course: Course; section: Section }[] = [];
+  for (const e of enrollments) {
+    const c = courses.find((x) => x.id === e.courseId);
+    const s = c?.sections.find((sec) => sec.id === e.sectionId);
+    if (c && s) items.push({ course: c, section: s });
+  }
+
+  const totalCredits = items.reduce((s, x) => s + x.course.credits, 0);
+  const avgRating =
+    items.length > 0
+      ? items.reduce((s, x) => s + x.section.review.rating, 0) / items.length
+      : 0;
+  const early8 = countEarlyEightSlots(items);
+  const meltdowns = stats.serverMeltdowns ?? 0;
+  const caughtByWaf = Boolean(stats.caughtByWaf);
+  const snipedFromChat = stats.snipedFromChat ?? 0;
+  const scriptRequests = stats.scriptRequests ?? 0;
+  const lowRatingCount = items.filter((x) => x.section.review.rating < 3.0).length;
+  const goalResult = evaluateChallengeGoal(goalId, enrollments, courses);
+
+  // Determine Primary Ending
+  let ending: EndingInfo;
+  if (acceptedWafInterview) {
+    ending = {
+      id: 'waf_arrest',
+      title: '刑法第二百八十六条：教务处约谈',
+      subtitle: '你因涉嫌高频脚本冲击土豆服务器，被网络信息中心连夜请去喝茶写三千字检讨。',
+      badge: '隐藏结局 · 红牌出局',
+      tone: 'red',
+    };
+  } else if (role === 'scripter' && meltdowns >= 1) {
+    ending = {
+      id: 'mastermind',
+      title: '幕后黑手：你亲自促成了两次海选',
+      subtitle: `你亲手触发了 ${meltdowns} 次服务器熔断，全校同学在群里骂的“脚本狗”竟然就是你自己。`,
+      badge: '隐藏结局 · 罪魁祸首',
+      tone: 'purple',
+    };
+  } else if (goalId !== 'free' && goalResult.passed) {
+    const goalNames: Record<ChallengeGoalId, string> = {
+      free: '自由选课',
+      gpa_king: '卷王保研流',
+      sleep_lover: '睡眠至上流',
+      speed_survivor: '满课全勤王',
+    };
+    ending = {
+      id: `goal_${goalId}`,
+      title: `大满贯：${goalNames[goalId]}达成`,
+      subtitle: `顶着 ${stats.crashCount} 次炸服与无数 504，你依然精准完成了全部挑战清单。`,
+      badge: '挑战达成 · 金牌选手',
+      tone: 'gold',
+    };
+  } else if (mode === 'story' && items.length >= 4 && avgRating >= 4.4) {
+    ending = {
+      id: 'lucky_newyear',
+      title: '跨年天选欧皇',
+      subtitle: '在 12/31 跨年夜的枪林弹雨里全身而退，拿下一份神仙云集的梦中情表。',
+      badge: '传说结局 · 欧皇附体',
+      tone: 'gold',
+    };
+  } else if (stats.crashCount >= 5) {
+    ending = {
+      id: 'potato_survivor',
+      title: '土豆服务器幸存者',
+      subtitle: `累计挨了 ${stats.crashCount} 次炸服 / 回滚重击，仍然坚强地打印出了课表。`,
+      badge: '纪念结局 · 心态王者',
+      tone: 'blue',
+    };
+  } else {
+    ending = {
+      id: 'normal_done',
+      title: '平安落地·选课毕',
+      subtitle: `共选入 ${items.length} 门课程（${totalCredits.toFixed(1)} 学分），祝下学期顺利不挂科。`,
+      badge: '常规结局',
+      tone: 'blue',
+    };
+  }
+
+  // Meme Titles / Badges
+  const titles: string[] = [];
+  if (stats.rateLimitCount >= 2) titles.push('429 终身会员');
+  if (early8 >= 3) titles.push('早八战神');
+  if (items.length >= 2 && early8 === 0) titles.push('0 早八赢家');
+  if (snipedFromChat >= 1) titles.push('群聊捡漏王');
+  if (lowRatingCount >= 2) titles.push('全雷课收集者');
+  if (stats.kickoutCount >= 2) titles.push('双标签互踢大师');
+  if (role === 'scripter' && scriptRequests > 0) titles.push('脚本工程师');
+  if (caughtByWaf && !acceptedWafInterview) titles.push('检讨书作家');
+  if (meltdowns >= 2) titles.push('机房纵火犯');
+  if (stats.droppedCount >= 3) titles.push('退选犹豫症');
+  if (titles.length === 0) titles.push('佛系选课人');
+
+  return { ending, titles, goalResult };
+}

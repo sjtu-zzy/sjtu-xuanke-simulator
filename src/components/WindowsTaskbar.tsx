@@ -1,9 +1,17 @@
 import React, { useState } from 'react';
-import { BrowserTabId, SystemNotificationItem } from '../types';
+import { BrowserTabId, PlayerRole, SystemNotificationItem } from '../types';
+
+export type DesktopWindowId = 'chat' | 'notepad' | 'script';
 
 interface WindowsTaskbarProps {
   clockDate: string;
   clockTime: string;
+  role: PlayerRole;
+  openWindows: Record<DesktopWindowId, boolean>;
+  onToggleWindow: (win: DesktopWindowId) => void;
+  chatUnread: number;
+  scriptRunning: boolean;
+  goalPassed?: boolean;
   actionLabel?: string;
   actionDisabled?: boolean;
   notifications: SystemNotificationItem[];
@@ -18,6 +26,12 @@ interface WindowsTaskbarProps {
 export const WindowsTaskbar: React.FC<WindowsTaskbarProps> = ({
   clockDate,
   clockTime,
+  role,
+  openWindows,
+  onToggleWindow,
+  chatUnread,
+  scriptRunning,
+  goalPassed = false,
   actionLabel,
   actionDisabled,
   notifications,
@@ -40,6 +54,34 @@ export const WindowsTaskbar: React.FC<WindowsTaskbarProps> = ({
           ⊞
         </span>
         <span className="taskbar-app-pill">Google Chrome</span>
+        <button
+          type="button"
+          className={`taskbar-app-btn ${openWindows.chat ? 'active' : ''}`}
+          onClick={() => onToggleWindow('chat')}
+        >
+          <span>💬</span>
+          <span>选课交流群</span>
+          {chatUnread > 0 && <span className="taskbar-pill-badge">{chatUnread > 99 ? '99+' : chatUnread}</span>}
+        </button>
+        <button
+          type="button"
+          className={`taskbar-app-btn ${openWindows.notepad ? 'active' : ''}`}
+          onClick={() => onToggleWindow('notepad')}
+        >
+          <span>📝</span>
+          <span>记事本</span>
+          {goalPassed && <span className="taskbar-pill-dot ok" title="挑战目标已达成" />}
+        </button>
+        {role === 'scripter' && (
+          <button
+            type="button"
+            className={`taskbar-app-btn script ${openWindows.script ? 'active' : ''}`}
+            onClick={() => onToggleWindow('script')}
+          >
+            <span className={`taskbar-pill-dot ${scriptRunning ? 'running' : 'idle'}`} />
+            <span>grab_course.py</span>
+          </button>
+        )}
         {actionLabel && onAction && (
           <button
             type="button"

@@ -1,5 +1,13 @@
 import React from 'react';
-import { GameMode, LagLevel, SavedSessionState, StudentProfile } from '../types';
+import {
+  ChallengeGoalId,
+  GameMode,
+  LagLevel,
+  PlayerRole,
+  SavedSessionState,
+  StudentProfile,
+} from '../types';
+import { CHALLENGE_GOALS } from '../data/challenges';
 
 const PHASE_LABELS: Record<string, string> = {
   story_haixuan: '12/16 海选',
@@ -15,6 +23,10 @@ const PHASE_LABELS: Record<string, string> = {
 interface StartScreenProps {
   mode: GameMode;
   onModeChange: (m: GameMode) => void;
+  role: PlayerRole;
+  onRoleChange: (r: PlayerRole) => void;
+  goalId: ChallengeGoalId;
+  onGoalChange: (g: ChallengeGoalId) => void;
   lagLevel: LagLevel;
   onLagChange: (l: LagLevel) => void;
   profile: StudentProfile;
@@ -30,6 +42,10 @@ interface StartScreenProps {
 export const StartScreen: React.FC<StartScreenProps> = ({
   mode,
   onModeChange,
+  role,
+  onRoleChange,
+  goalId,
+  onGoalChange,
   lagLevel,
   onLagChange,
   profile,
@@ -93,6 +109,48 @@ export const StartScreen: React.FC<StartScreenProps> = ({
                 <strong>纯抢选极限模式</strong>
                 <span>从 20:44:55 倒计时直接开闸，90 秒内拼手速抢齐课表并蹲退课捡漏。</span>
               </button>
+            </div>
+          </div>
+
+          <div className="start-field">
+            <label>选择身份</label>
+            <div className="start-modes">
+              <button
+                type="button"
+                className={`mode-card ${role === 'manual' ? 'active' : ''}`}
+                onClick={() => onRoleChange('manual')}
+              >
+                <strong>普通手抢党</strong>
+                <span>纯粹靠 F5、手速与群聊退课情报硬刚教务土豆服务器，堂堂正正打印课表。</span>
+              </button>
+              <button
+                type="button"
+                className={`mode-card scripter ${role === 'scripter' ? 'active' : ''}`}
+                onClick={() => onRoleChange('scripter')}
+              >
+                <strong>脚本工程师（附模板与代码）</strong>
+                <span>解锁任务栏「grab_course.py」沙盒终端，可调参数/改代码并发请求，小心炸服与 WAF 约谈！</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="start-field">
+            <label>选课挑战目标（同步到任务栏记事本）</label>
+            <div className="goal-grid">
+              {CHALLENGE_GOALS.map((g) => (
+                <button
+                  key={g.id}
+                  type="button"
+                  className={`goal-card ${goalId === g.id ? 'active' : ''}`}
+                  onClick={() => onGoalChange(g.id)}
+                >
+                  <div className="goal-card-top">
+                    <strong>{g.name}</strong>
+                    <span className="goal-tag">{g.tag}</span>
+                  </div>
+                  <span>{g.description}</span>
+                </button>
+              ))}
             </div>
           </div>
 

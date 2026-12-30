@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BrowserTabId,
+  ChallengeGoalId,
+  ChatMessage,
   ConsoleLogEntry,
   Course,
   Enrollment,
@@ -9,22 +11,30 @@ import {
   JwcOverride,
   LagLevel,
   NetworkLogEntry,
+  PlayerRole,
   RoundPhase,
   SavedSessionState,
+  ScriptConfig,
+  ScriptLogEntry,
   Section,
   StudentProfile,
   SystemNotificationItem,
 } from './types';
 import { ALL_SECTIONS, COURSES, findSection } from './data/courses';
 import { JWC_NOTICES } from './data/notices';
+import { evaluateChallengeGoal } from './data/challenges';
 import { hasTimeOverlap } from './utils/schedule';
 import { runLotteryRound } from './utils/lottery';
 import { buildCrashDeck, CrashOutcome, rollNoticeTargetSec } from './utils/crashDeck';
+import { computeScriptTickMetrics } from './utils/scriptEngine';
 import { clearSession, loadSession, saveSession } from './utils/storage';
 import { StartScreen } from './components/StartScreen';
 import { BrowserChrome } from './components/BrowserChrome';
 import { DevToolsPanel } from './components/DevToolsPanel';
-import { WindowsTaskbar } from './components/WindowsTaskbar';
+import { DesktopWindowId, WindowsTaskbar } from './components/WindowsTaskbar';
+import { ScriptTerminalWindow } from './components/ScriptTerminalWindow';
+import { ChatGroupWindow } from './components/ChatGroupWindow';
+import { NotepadWindow } from './components/NotepadWindow';
 import { JAccountPage } from './components/JAccountPage';
 import { CoursePortal, CrashPortalMode } from './components/CoursePortal';
 import { CommunityTab } from './components/CommunityTab';
@@ -69,7 +79,29 @@ const createEmptyStats = (): GameStats => ({
   lotteryWon: 0,
   lotteryLost: 0,
   droppedCount: 0,
+  scriptRequests: 0,
+  scriptSuccesses: 0,
+  serverMeltdowns: 0,
+  caughtByWaf: false,
+  snipedFromChat: 0,
 });
+
+const CHAT_PEERS = [
+  { sender: '熬夜等开闸', avatar: '熬', color: '#2563eb' },
+  { sender: '闵行电瓶车神', avatar: '电', color: '#16a34a' },
+  { sender: '东中院迷路哥', avatar: '东', color: '#d97706' },
+  { sender: '高数救命啊', avatar: '数', color: '#9333ea' },
+  { sender: '土豆观察员', avatar: '土', color: '#dc2626' },
+  { sender: '早八绝缘体', avatar: '睡', color: '#0891b2' },
+];
+
+const DEFAULT_SCRIPT_CONFIG: ScriptConfig = {
+  threads: 2,
+  intervalMs: 1200,
+  targetSectionIds: ['math-calc-01', 'pe-volleyball-01'],
+  autoRetry: true,
+  bypassCaptcha: false,
+};
 
 const nowTimeStr = () => {
   const d = new Date();
@@ -101,9 +133,31 @@ interface LotteryModalData {
 export default function App() {
   const [savedSession, setSavedSession] = useState<SavedSessionState | null>(() => loadSession());
   const [mode, setMode] = useState<GameMode>('story');
+  const [role, setRole] = useState<PlayerRole>('manual');
+  const [goalId, setGoalId] = useState<ChallengeGoalId>('free');
   const [lagLevel, setLagLevel] = useState<LagLevel>(1);
   const [profile, setProfile] = useState<StudentProfile>({ name: '张三', studentId: '114514' });
   const [enableTutorial, setEnableTutorial] = useState(true);
+
+  // Floating desktop app windows (taskbar-launched, zero clutter inside Zhengfang)
+  const [openWindows, setOpenWindows] = useState<Record<DesktopWindowId, boolean>>({
+    chat: false,
+    notepad: false,
+    script: false,
+  });
+  const [windowOrder, setWindowOrder] = useState<DesktopWindowId[]>(['notepad', 'chat', 'script']);
+  const [notepadText, setNotepadText] = useState<string>('');
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [chatUnread, setChatUnread] = useState<number>(0);
+
+  // Script sandbox state (pure local simulation, zero real network calls)
+  const [scriptConfig, setScriptConfig] = useState<ScriptConfig>(DEFAULT_SCRIPT_CONFIG);
+  const [scriptRunning, setScriptRunning] = useState<boolean>(false);
+  const [serverLoad, setServerLoad] = useState<number>(12);
+  const [wafRisk, setWafRisk] = useState<number>(0);
+  const [scriptLogs, setScriptLogs] = useState<ScriptLogEntry[]>([]);
+  const [wafArrestModal, setWafArrestModal] = useState<boolean>(false);
+  const [acceptedWafInterview, setAcceptedWafInterview] = useState<boolean>(false);
 
   const [phase, setPhase] = useState<RoundPhase>('start');
   const [activeTab, setActiveTab] = useState<BrowserTabId>('xuanke');
@@ -177,6 +231,14 @@ export default function App() {
   const enrollmentsRef = useRef(enrollments);
   const activeTabRef = useRef(activeTab);
   const loggedInTabRef = useRef(loggedInTab);
+  const openWindowsRef = useRef(openWindows);
+  const phaseRef = useRef(phase);
+  const crashNoticePublishedRef = useRef(crashNoticePublished);
+  const scriptConfigRef = useRef(scriptConfig);
+  const serverLoadRef = useRef(serverLoad);
+  const wafRiskRef = useRef(wafRisk);
+  const intelSectionIdsRef = useRef<Set<string>>(new Set());
+  const lastChatPhaseRef = useRef<string>('');
   const handleBrowserReloadRef = useRef<() => void>(() => {});
   const logSeqRef = useRef(0);
 
@@ -184,6 +246,12 @@ export default function App() {
   enrollmentsRef.current = enrollments;
   activeTabRef.current = activeTab;
   loggedInTabRef.current = loggedInTab;
+  openWindowsRef.current = openWindows;
+  phaseRef.current = phase;
+  crashNoticePublishedRef.current = crashNoticePublished;
+  scriptConfigRef.current = scriptConfig;
+  serverLoadRef.current = serverLoad;
+  wafRiskRef.current = wafRisk;
 
   const hasActiveSession =
     loggedInTab === 'xuanke' || (loggedInTab === 'xuanke2' && hasSecondXuankeTab);
@@ -220,6 +288,103 @@ export default function App() {
       setNetworkLogs((prev) => [entry, ...prev].slice(0, 60));
     },
     []
+  );
+
+  const pushScriptLog = useCallback((level: ScriptLogEntry['level'], text: string) => {
+    logSeqRef.current += 1;
+    const entry: ScriptLogEntry = {
+      id: `sl-${logSeqRef.current}`,
+      time: nowTimeStr(),
+      level,
+      text,
+    };
+    setScriptLogs((prev) => [...prev, entry].slice(-80));
+  }, []);
+
+  const pushChatMessage = useCallback(
+    (msg: Omit<ChatMessage, 'id' | 'time'> & { time?: string }) => {
+      logSeqRef.current += 1;
+      const entry: ChatMessage = {
+        ...msg,
+        id: `chat-${logSeqRef.current}`,
+        time: msg.time ?? nowTimeStr(),
+      };
+      setChatMessages((prev) => [...prev, entry].slice(-80));
+      if (!openWindowsRef.current.chat && !msg.isSelf) {
+        setChatUnread((u) => u + 1);
+      }
+    },
+    []
+  );
+
+  const pushPeerMessage = useCallback(
+    (text: string, opts?: { peerIdx?: number; intelSectionId?: string }) => {
+      const peer =
+        CHAT_PEERS[
+          opts?.peerIdx !== undefined
+            ? opts.peerIdx % CHAT_PEERS.length
+            : Math.floor(Math.random() * CHAT_PEERS.length)
+        ];
+      pushChatMessage({
+        sender: peer.sender,
+        avatar: peer.avatar,
+        color: peer.color,
+        text,
+        intelSectionId: opts?.intelSectionId,
+      });
+    },
+    [pushChatMessage]
+  );
+
+  const focusWindow = useCallback((win: DesktopWindowId) => {
+    setWindowOrder((prev) => [...prev.filter((w) => w !== win), win]);
+  }, []);
+
+  const toggleWindow = useCallback(
+    (win: DesktopWindowId) => {
+      setOpenWindows((prev) => {
+        const nextOpen = !prev[win];
+        if (nextOpen) {
+          focusWindow(win);
+          if (win === 'chat') setChatUnread(0);
+        }
+        return { ...prev, [win]: nextOpen };
+      });
+    },
+    [focusWindow]
+  );
+
+  const handleSendChatMessage = useCallback(
+    (text: string) => {
+      pushChatMessage({
+        sender: profile.name || '张三',
+        avatar: (profile.name || '我').slice(0, 1),
+        color: '#8b1e24',
+        text,
+        isSelf: true,
+      });
+      const replyDelay = 800 + Math.random() * 900;
+      window.setTimeout(() => {
+        if (phaseRef.current === 'start' || phaseRef.current === 'result') return;
+        let reply = '真实，我已经准备好跟土豆服务器共存亡了。';
+        if (text.includes('502') || text.includes('卡') || text.includes('504') || text.includes('炸')) {
+          reply = '我也卡白屏了！教务处的土豆怕不是被烤熟了，刷新半天全是 502。';
+        } else if (text.includes('脚本') || text.includes('DDOS') || text.includes('挂')) {
+          reply =
+            role === 'scripter'
+              ? '真有脚本狗在 64 线程冲啊！等等，这群里不会有人正在开 grab_course.py 吧？'
+              : '绝逼有人写脚本死循环 POST 了！建议直接查 IP 送教务处写检讨！';
+        } else if (text.includes('让课') || text.includes('感谢') || text.includes('捡漏')) {
+          reply = '接好运！哪个好心大哥待会退个体育排球或者宋浩高数救救孩子。';
+        } else if (text.includes('通识') || text.includes('点名') || text.includes('水课')) {
+          reply = '可以切去旁边的 SJTU 选课社区看一眼评分，别选成雷课了！';
+        } else if (text.includes('早八')) {
+          reply = '早八？那是给大一勇士上的，我这学期誓死守护 10 点起床。';
+        }
+        pushPeerMessage(reply);
+      }, replyDelay);
+    },
+    [profile.name, pushChatMessage, pushPeerMessage, role]
   );
 
   const pushSystemNotification = useCallback(
@@ -283,6 +448,8 @@ export default function App() {
       savedAt: Date.now(),
       mode,
       lagLevel,
+      role,
+      goalId,
       profile,
       enableTutorial,
       phase,
@@ -301,6 +468,8 @@ export default function App() {
     phase,
     mode,
     lagLevel,
+    role,
+    goalId,
     profile,
     enableTutorial,
     enrolledCounts,
@@ -384,6 +553,8 @@ export default function App() {
     setDropTargetId(null);
     setShowTimetableModal(false);
     setTransitionText(null);
+    setScriptRunning(false);
+    setWafArrestModal(false);
     clickTimesRef.current = [];
   }, [setTabChaos]);
 
@@ -408,11 +579,57 @@ export default function App() {
     setNetworkLogs([]);
     setConsoleLogs([]);
     setNotifications([]);
+    setScriptConfig(DEFAULT_SCRIPT_CONFIG);
+    setScriptLogs([]);
+    setServerLoad(12);
+    setWafRisk(0);
+    setAcceptedWafInterview(false);
+    intelSectionIdsRef.current = new Set();
+    lastChatPhaseRef.current = '';
+    setOpenWindows({
+      chat: false,
+      notepad: goalId !== 'free',
+      script: role === 'scripter',
+    });
+    setChatMessages([
+      {
+        id: 'chat-init-sys',
+        sender: 'system',
+        avatar: '系统',
+        color: '#6b7280',
+        text: '你已加入「浇大选课交流群 (486)」，本群消息仅作沙盒玩梗',
+        time: nowTimeStr(),
+        isSystem: true,
+      },
+      {
+        id: 'chat-init-1',
+        sender: '熬夜等开闸',
+        avatar: '熬',
+        color: '#2563eb',
+        text: '兄弟们这学期海选准备冲哪门？宋浩和排球刘畅怕是要卷爆了。',
+        time: nowTimeStr(),
+      },
+      {
+        id: 'chat-init-2',
+        sender: '土豆观察员',
+        avatar: '土',
+        color: '#dc2626',
+        text:
+          role === 'scripter'
+            ? '听说今年有人偷偷写了 grab_course.py… 不会吧不会吧，教务处 WAF 可盯着呢。'
+            : '祈祷 20:45 开闸别再炸成 502 了，上学期土豆服务器差点没把我送走。',
+        time: nowTimeStr(),
+      },
+    ]);
+    setChatUnread(2);
     resetAct3State();
     setFinalGrabSeconds(0);
     setAdjustNoticePublished(false);
 
-    logConsole('log', `已启动「${mode === 'story' ? '完整还原模式' : '纯抢选极限模式'}」，等待 jAccount 登录...`);
+    logConsole(
+      'log',
+      `已启动「${mode === 'story' ? '完整还原模式' : '纯抢选极限模式'}」· 身份：${role === 'scripter' ? '脚本工程师' : '普通手抢党'}，等待 jAccount 登录...`
+    );
 
     if (mode === 'story') {
       setPhase('story_haixuan');
@@ -423,13 +640,15 @@ export default function App() {
       setSpeedrunTimeLeft(5);
       setTutorialStep(null);
     }
-  }, [mode, enableTutorial, resetAct3State, resetCommonUi, logConsole]);
+  }, [mode, role, goalId, enableTutorial, resetAct3State, resetCommonUi, logConsole]);
 
   const handleResumeSaved = useCallback(() => {
     if (!savedSession) return;
     phaseGenRef.current += 1;
     resetCommonUi();
     setMode(savedSession.mode);
+    setRole(savedSession.role ?? 'manual');
+    setGoalId(savedSession.goalId ?? 'free');
     setLagLevel(savedSession.lagLevel);
     setProfile(savedSession.profile);
     setEnableTutorial(savedSession.enableTutorial);
@@ -446,6 +665,11 @@ export default function App() {
     crashNoticeTargetSecRef.current = rollNoticeTargetSec();
     setSpeedrunTimeLeft(savedSession.speedrunTimeLeft);
     setPhase(savedSession.phase);
+    setOpenWindows({
+      chat: false,
+      notepad: (savedSession.goalId ?? 'free') !== 'free',
+      script: (savedSession.role ?? 'manual') === 'scripter',
+    });
     if (savedSession.phase === 'story_2045_crash') {
       crashDeckRef.current = buildCrashDeck(true);
     }
@@ -489,7 +713,235 @@ export default function App() {
       'jwc'
     );
     logConsole('warn', '[教务处] 已发布《关于抢选暂停的紧急通知》');
-  }, [phase, crashSeconds, crashNoticePublished, pushSystemNotification, logConsole]);
+    pushPeerMessage('！！教务处刚发紧急通知了：抢选暂停！大家快切去教务处看！', { peerIdx: 4 });
+  }, [phase, crashSeconds, crashNoticePublished, pushSystemNotification, logConsole, pushPeerMessage]);
+
+  // Reactive classmate chatter when phase transitions
+  useEffect(() => {
+    if (phase === 'start' || phase === 'result') return;
+    if (lastChatPhaseRef.current === phase) return;
+    lastChatPhaseRef.current = phase;
+    if (phase === 'story_2045_crash') {
+      pushPeerMessage('倒计时 5 秒！我手已经放在 F5 上了，谁也别抢我宋浩！', { peerIdx: 0 });
+    } else if (phase === 'story_repair_window') {
+      pushPeerMessage('修复窗口开了但主修全没了！有人能顺便帮我看看余量吗？', { peerIdx: 2 });
+    } else if (phase === 'story_re_haixuan_1') {
+      pushPeerMessage('离大谱，昨晚炸服直接变成两次海选了，教务处真有你的。', { peerIdx: 1 });
+    } else if (phase === 'story_re_haixuan_2') {
+      pushPeerMessage('第二次海选开始了，还没中签的兄弟赶紧改志愿！', { peerIdx: 3 });
+    } else if (phase === 'story_final_grab') {
+      pushPeerMessage('跨年夜最后决战！有退课的老哥麻烦在群里喊一声！！', { peerIdx: 5 });
+    }
+  }, [phase, pushPeerMessage]);
+
+  // Real drop-seat intel in Act 7 & speedrun_live (genuinely frees 1 seat on a full section!)
+  useEffect(() => {
+    if (phase !== 'story_final_grab' && phase !== 'speedrun_live') return;
+    let timerId = 0;
+    const schedule = () => {
+      const wait = 14000 + Math.random() * 8000;
+      timerId = window.setTimeout(() => {
+        if (phaseRef.current !== 'story_final_grab' && phaseRef.current !== 'speedrun_live') return;
+        const fullCandidates = ALL_SECTIONS.filter((sec) => {
+          if (hiddenFullSections.has(sec.id)) return false;
+          if (enrollmentsRef.current.some((e) => e.sectionId === sec.id)) return false;
+          return (enrolledCountsRef.current[sec.id] ?? sec.initialEnrolled) >= sec.capacity;
+        });
+        if (fullCandidates.length > 0) {
+          const picked = fullCandidates[Math.floor(Math.random() * fullCandidates.length)];
+          const info = findSection(picked.id);
+          if (info) {
+            const nextCount = Math.max(0, picked.capacity - 1);
+            enrolledCountsRef.current = {
+              ...enrolledCountsRef.current,
+              [picked.id]: nextCount,
+            };
+            setEnrolledCounts((prev) => ({ ...prev, [picked.id]: nextCount }));
+            intelSectionIdsRef.current.add(picked.id);
+            pushPeerMessage(
+              `刚退了【${info.course.name}（${info.section.teacher}）】，现在空出 1 个名额 (${nextCount}/${picked.capacity})，手快有！`,
+              { intelSectionId: picked.id }
+            );
+            logConsole('log', `[群聊情报] ${info.course.name}（${info.section.teacher}）刚空出 1 个名额`);
+          }
+        }
+        schedule();
+      }, wait);
+    };
+    schedule();
+    return () => window.clearTimeout(timerId);
+  }, [phase, hiddenFullSections, pushPeerMessage, logConsole]);
+
+  // Passive cooldown when script is stopped
+  useEffect(() => {
+    if (phase === 'start' || phase === 'result' || scriptRunning) return;
+    const id = window.setInterval(() => {
+      setServerLoad((prev) => (prev > 12 ? Math.max(12, prev - 3) : prev));
+      setWafRisk((prev) => (prev > 0 ? Math.max(0, prev - 2) : prev));
+    }, 1500);
+    return () => window.clearInterval(id);
+  }, [phase, scriptRunning]);
+
+  // Simulated local script runner (grab_course.py — ZERO real network requests)
+  useEffect(() => {
+    if (!scriptRunning || phase === 'start' || phase === 'result' || wafArrestModal) return;
+    const id = window.setInterval(() => {
+      const cfg = scriptConfigRef.current;
+      const metrics = computeScriptTickMetrics(cfg);
+      const batchReqs = Math.max(1, Math.round(metrics.qps / 4));
+      const nextLoad = Math.min(100, serverLoadRef.current + metrics.loadDelta);
+      const nextRisk = Math.min(100, wafRiskRef.current + metrics.riskDelta);
+
+      setServerLoad(nextLoad);
+      setWafRisk(nextRisk);
+      setStats((s) => ({
+        ...s,
+        scriptRequests: (s.scriptRequests ?? 0) + batchReqs,
+      }));
+
+      const targetId =
+        cfg.targetSectionIds.length > 0
+          ? cfg.targetSectionIds[Math.floor(Math.random() * cfg.targetSectionIds.length)]
+          : 'math-calc-01';
+      logNetwork(
+        'POST',
+        `/xsxk/zzxkyzb_xkBcZy.html?jxb=${targetId}`,
+        nextLoad >= 85 ? 502 : nextRisk >= 70 ? 429 : 200,
+        nextLoad >= 85 ? 'Bad Gateway' : nextRisk >= 70 ? 'Too Many Requests' : 'OK (sandbox)',
+        Math.round(cfg.intervalMs)
+      );
+
+      // Server meltdown trigger (>= 95)
+      if (nextLoad >= 95) {
+        setScriptRunning(false);
+        setStats((s) => ({
+          ...s,
+          serverMeltdowns: (s.serverMeltdowns ?? 0) + 1,
+          crashCount: s.crashCount + 1,
+        }));
+        pushScriptLog('err', `[MELTDOWN] 并发过载 (${Math.round(nextLoad)}%)！土豆服务器已被打穿 (502/504)`);
+        logConsole('error', '[沙盒] 脚本并发打爆服务器，触发全站 502 熔断！');
+        setTabChaos(
+          { type: 'gateway_error', status: 502, title: 'Bad Gateway', isStoryCrash: true },
+          activeTabRef.current === 'xuanke2' ? 'xuanke2' : 'xuanke'
+        );
+        pushPeerMessage('卧槽全炸了！502 Bad Gateway！谁家脚本开核弹了？？', { peerIdx: 4 });
+        pushPeerMessage('教务处服务器冒烟了，快去抢选群里发通告！', { peerIdx: 0 });
+        if (phaseRef.current === 'story_2045_crash' && !crashNoticePublishedRef.current) {
+          setCrashNoticePublished(true);
+          setJwcActIndex(3);
+          if (activeTabRef.current !== 'jwc') setJwcUnread(true);
+          pushSystemNotification(
+            '海上浇透大学教务处',
+            '紧急通知：检测到异常高频流量，抢选暂停！',
+            'jwc'
+          );
+        }
+        return;
+      }
+
+      // WAF Arrest modal trigger (>= 100)
+      if (nextRisk >= 100) {
+        setScriptRunning(false);
+        setWafArrestModal(true);
+        setStats((s) => ({ ...s, caughtByWaf: true }));
+        pushScriptLog('err', '[WAF] 403 Forbidden — 您的学号已被教务处异常访问策略锁定！');
+        logConsole('error', '[WAF] 检测到异常自动化脚本流量，已弹出教务处约谈警告');
+        return;
+      }
+
+      // Realistic 429 vs live attempt logs
+      const curPhase = phaseRef.current;
+      const isLottery =
+        curPhase === 'story_haixuan' ||
+        curPhase === 'story_re_haixuan_1' ||
+        curPhase === 'story_re_haixuan_2';
+      const isLive = curPhase === 'story_final_grab' || curPhase === 'speedrun_live';
+
+      if (nextLoad >= 75 || Math.random() < metrics.banChance) {
+        pushScriptLog(
+          'warn',
+          `[429] x${batchReqs} reqs -> Too Many Requests (load=${Math.round(nextLoad)}%, risk=${Math.round(nextRisk)}%)`
+        );
+        return;
+      }
+
+      if (curPhase === 'story_2045_crash' || curPhase === 'story_repair_window') {
+        pushScriptLog(
+          'warn',
+          `[504] x${batchReqs} reqs -> 当前阶段接口不可写，负载持续飙升 (${Math.round(nextLoad)}%)`
+        );
+        return;
+      }
+
+      // Try genuinely grabbing one configured non-conflicting section
+      if ((isLottery || isLive) && loggedInTabRef.current !== 'none') {
+        const candidateId = cfg.targetSectionIds.find((secId) => {
+          const info = findSection(secId);
+          if (!info) return false;
+          if (enrollmentsRef.current.some((e) => e.courseId === info.course.id)) return false;
+          if (
+            enrollmentsRef.current.some((e) => {
+              const ex = findSection(e.sectionId);
+              return ex ? hasTimeOverlap(ex.section, info.section) : false;
+            })
+          ) {
+            return false;
+          }
+          const curCnt = enrolledCountsRef.current[secId] ?? info.section.initialEnrolled;
+          return isLottery || curCnt < info.section.capacity;
+        });
+
+        if (candidateId && Math.random() < (isLottery ? 0.45 : 0.35)) {
+          const info = findSection(candidateId)!;
+          const curCnt = enrolledCountsRef.current[candidateId] ?? info.section.initialEnrolled;
+          const nextCounts = { ...enrolledCountsRef.current, [candidateId]: curCnt + 1 };
+          enrolledCountsRef.current = nextCounts;
+          setEnrolledCounts((prev) => ({ ...prev, [candidateId]: curCnt + 1 }));
+          const nextEnrollments: Enrollment[] = [
+            ...enrollmentsRef.current,
+            {
+              sectionId: candidateId,
+              courseId: info.course.id,
+              status: isLottery ? 'pending' : 'enrolled',
+              round: curPhase,
+            },
+          ];
+          enrollmentsRef.current = nextEnrollments;
+          setEnrollments(nextEnrollments);
+          const wasIntel = intelSectionIdsRef.current.has(candidateId);
+          if (wasIntel) intelSectionIdsRef.current.delete(candidateId);
+          setStats((s) => ({
+            ...s,
+            scriptSuccesses: (s.scriptSuccesses ?? 0) + 1,
+            snipedFromChat: (s.snipedFromChat ?? 0) + (wasIntel ? 1 : 0),
+          }));
+          pushScriptLog(
+            'ok',
+            `[200] ${isLottery ? '抢占志愿' : '抢课成功'} -> ${info.course.name}（${info.section.teacher}）`
+          );
+          logConsole('log', `[脚本] 成功选入 ${info.course.name}（${info.section.teacher}）`);
+          return;
+        }
+      }
+
+      pushScriptLog(
+        'info',
+        `[POST] x${batchReqs} -> /xsxk/zzxkyzb_xkBcZy.html (${targetId}) load=${Math.round(nextLoad)}% risk=${Math.round(nextRisk)}%`
+      );
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [
+    scriptRunning,
+    phase,
+    wafArrestModal,
+    logNetwork,
+    pushScriptLog,
+    logConsole,
+    setTabChaos,
+    pushPeerMessage,
+    pushSystemNotification,
+  ]);
 
   // Speedrun timer
   useEffect(() => {
@@ -1116,12 +1568,21 @@ export default function App() {
             round: phase,
           },
         ];
+        const wasIntel = intelSectionIdsRef.current.has(section.id);
+        if (wasIntel) {
+          intelSectionIdsRef.current.delete(section.id);
+          setStats((s) => ({ ...s, snipedFromChat: (s.snipedFromChat ?? 0) + 1 }));
+        }
         enrollmentsRef.current = nextEnrollments;
         setEnrollments(nextEnrollments);
         logConsole('log', `${isLottery ? '已加入志愿' : '选课成功'}：${course.name}（${section.teacher}）`);
         setToast({
           type: 'success',
-          text: isLottery ? '已选入志愿，等待筛选。' : '选课成功！',
+          text: isLottery
+            ? '已选入志愿，等待筛选。'
+            : wasIntel
+            ? '选课成功！群聊捡漏得手 ⚡'
+            : '选课成功！',
         });
       },
       !isLottery,
@@ -1533,6 +1994,10 @@ export default function App() {
       <StartScreen
         mode={mode}
         onModeChange={setMode}
+        role={role}
+        onRoleChange={setRole}
+        goalId={goalId}
+        onGoalChange={setGoalId}
         lagLevel={lagLevel}
         onLagChange={setLagLevel}
         profile={profile}
@@ -1551,6 +2016,9 @@ export default function App() {
     return (
       <ResultReport
         mode={mode}
+        role={role}
+        goalId={goalId}
+        acceptedWafInterview={acceptedWafInterview}
         profile={profile}
         enrollments={enrollments}
         stats={stats}
@@ -1558,6 +2026,7 @@ export default function App() {
           phaseGenRef.current += 1;
           resetAct3State();
           resetCommonUi();
+          setAcceptedWafInterview(false);
           setMode(m);
           setPhase('start');
         }}
@@ -1763,6 +2232,12 @@ export default function App() {
       <WindowsTaskbar
         clockDate={clock.date}
         clockTime={clock.time}
+        role={role}
+        openWindows={openWindows}
+        onToggleWindow={toggleWindow}
+        chatUnread={chatUnread}
+        scriptRunning={scriptRunning}
+        goalPassed={goalId !== 'free' && evaluateChallengeGoal(goalId, enrollments, COURSES).passed}
         actionLabel={tbAction.label}
         actionDisabled={tbAction.disabled}
         notifications={notifications}
@@ -1791,6 +2266,108 @@ export default function App() {
           phase === 'speedrun_countdown' || phase === 'speedrun_live' ? speedrunTimeLeft : null
         }
       />
+
+      {openWindows.chat && (
+        <ChatGroupWindow
+          messages={chatMessages}
+          onSendMessage={handleSendChatMessage}
+          onJumpToPortal={() => {
+            setActiveTab(
+              loggedInTabRef.current === 'xuanke2' && hasSecondXuankeTab ? 'xuanke2' : 'xuanke'
+            );
+            setOpenWindows((prev) => ({ ...prev, chat: false }));
+          }}
+          onClose={() => setOpenWindows((prev) => ({ ...prev, chat: false }))}
+          zIndex={620 + windowOrder.indexOf('chat') * 10}
+          onFocus={() => focusWindow('chat')}
+        />
+      )}
+
+      {openWindows.notepad && (
+        <NotepadWindow
+          goalId={goalId}
+          enrollments={enrollments}
+          courses={COURSES}
+          notes={notepadText}
+          onNotesChange={setNotepadText}
+          onClose={() => setOpenWindows((prev) => ({ ...prev, notepad: false }))}
+          zIndex={620 + windowOrder.indexOf('notepad') * 10}
+          onFocus={() => focusWindow('notepad')}
+        />
+      )}
+
+      {role === 'scripter' && openWindows.script && (
+        <ScriptTerminalWindow
+          courses={COURSES}
+          config={scriptConfig}
+          onConfigChange={setScriptConfig}
+          running={scriptRunning}
+          onToggleRunning={() => {
+            setScriptRunning((prev) => {
+              const next = !prev;
+              pushScriptLog(
+                next ? 'info' : 'warn',
+                next
+                  ? `启动模拟并发 (${scriptConfig.threads} 线程 / ${scriptConfig.intervalMs}ms)...`
+                  : '已手动停止脚本。'
+              );
+              return next;
+            });
+          }}
+          serverLoad={serverLoad}
+          wafRisk={wafRisk}
+          logs={scriptLogs}
+          onClearLogs={() => setScriptLogs([])}
+          onClose={() => setOpenWindows((prev) => ({ ...prev, script: false }))}
+          zIndex={620 + windowOrder.indexOf('script') * 10}
+          onFocus={() => focusWindow('script')}
+        />
+      )}
+
+      {wafArrestModal && (
+        <div className="modal-backdrop">
+          <div className="modal-card waf-arrest-card" style={{ maxWidth: 480 }}>
+            <div className="modal-hdr waf-arrest-hdr">
+              <strong>🚨 教务处异常访问锁定 (WAF-403)</strong>
+            </div>
+            <div className="modal-body" style={{ lineHeight: 1.7 }}>
+              <p style={{ marginTop: 0 }}>
+                网络信息中心监测到学号 <strong>{profile.studentId || '114514'}</strong>{' '}
+                在短时间内发出大量异常选课请求，已触发全校最高级别防护策略！
+              </p>
+              <p style={{ fontSize: 12.5, color: '#6b7280', marginBottom: 0 }}>
+                提示：你当前处于纯本地前端沙盒，请选择接下来的剧情走向：
+              </p>
+            </div>
+            <div className="modal-ftr">
+              <button
+                type="button"
+                className="btn-zf-reset"
+                onClick={() => {
+                  setWafArrestModal(false);
+                  setWafRisk(30);
+                  pushScriptLog('warn', '[WAF] 已提交《文明选课检讨书》，风控值降至 30%');
+                  pushPeerMessage('刚才群里好像有大佬被 WAF 锁号写检讨了哈哈哈', { peerIdx: 1 });
+                }}
+              >
+                写检讨解封继续手抢
+              </button>
+              <button
+                type="button"
+                className="zf-op-btn drop"
+                onClick={() => {
+                  setWafArrestModal(false);
+                  setAcceptedWafInterview(true);
+                  setStats((s) => ({ ...s, endTime: Date.now() }));
+                  setPhase('result');
+                }}
+              >
+                接受教务处约谈
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {sysToast && (
         <div

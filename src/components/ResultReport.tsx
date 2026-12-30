@@ -1,11 +1,23 @@
 import React, { useState } from 'react';
-import { Enrollment, GameMode, GameStats, StudentProfile } from '../types';
+import {
+  ChallengeGoalId,
+  Enrollment,
+  GameMode,
+  GameStats,
+  PlayerRole,
+  StudentProfile,
+} from '../types';
 import { COURSES, findSection } from '../data/courses';
+import { CHALLENGE_GOALS } from '../data/challenges';
+import { evaluateEndingAndTitles } from '../utils/achievements';
 import { exportTimetablePng } from '../utils/exportTimetable';
 import { buildShareSummaryText, countEarlyEightSlots, formatElapsed } from '../utils/schedule';
 
 interface ResultReportProps {
   mode: GameMode;
+  role: PlayerRole;
+  goalId: ChallengeGoalId;
+  acceptedWafInterview?: boolean;
   profile: StudentProfile;
   enrollments: Enrollment[];
   stats: GameStats;
@@ -142,6 +154,9 @@ export const PrintTimetableSheet: React.FC<{
 
 export const ResultReport: React.FC<ResultReportProps> = ({
   mode,
+  role,
+  goalId,
+  acceptedWafInterview = false,
   profile,
   enrollments,
   stats,
@@ -183,9 +198,24 @@ export const ResultReport: React.FC<ResultReportProps> = ({
     }
   };
 
+  const { ending, titles, goalResult } = evaluateEndingAndTitles({
+    mode,
+    role,
+    goalId,
+    enrollments,
+    stats,
+    courses: COURSES,
+    acceptedWafInterview,
+  });
+  const activeGoalDef = CHALLENGE_GOALS.find((g) => g.id === goalId);
+
   const handleCopyShare = async () => {
     const text = buildShareSummaryText({
       mode,
+      role,
+      goalId,
+      endingTitle: ending.title,
+      titles,
       profile,
       enrollments,
       stats,
@@ -206,6 +236,7 @@ export const ResultReport: React.FC<ResultReportProps> = ({
         <div className="result-hero">
           <div style={{ fontSize: 12, opacity: 0.9, marginBottom: 4 }}>
             {mode === 'story' ? '选课结束 · 最终个人课表' : '抢选结束 · 最终个人课表'}
+            {role === 'scripter' ? ' · 脚本工程师视角' : ''}
           </div>
           <h1>
             {totalCredits.toFixed(1)} 学分 · 社区均分 {avgRating.toFixed(2)} / 5.0
@@ -214,6 +245,35 @@ export const ResultReport: React.FC<ResultReportProps> = ({
             用时 {elapsedLabel} · 早八 {early8Count} 节 · 海选中签 {stats.lotteryWon}/{lotteryTotal}（{lotteryPct}）
           </div>
         </div>
+
+        <div className={`result-ending-banner ${ending.tone}`}>
+          <div className="result-ending-badge">{ending.badge}</div>
+          <div className="result-ending-title">{ending.title}</div>
+          <div className="result-ending-sub">{ending.subtitle}</div>
+          <div className="result-titles-row">
+            {titles.map((t) => (
+              <span key={t} className="result-title-chip">
+                {t}
+              </span>
+            ))}
+          </div>
+        </div>
+
+        {goalId !== 'free' && activeGoalDef && (
+          <div className={`result-goal-box ${goalResult.passed ? 'passed' : 'missed'}`}>
+            <div className="result-goal-hdr">
+              <strong>挑战目标：{activeGoalDef.name}</strong>
+              <span>{goalResult.passed ? '达成 ✓' : '未全部达成'}</span>
+            </div>
+            <div className="result-goal-items">
+              {goalResult.checklist.map((item) => (
+                <span key={item.label} className={`result-goal-item ${item.done ? 'done' : ''}`}>
+                  {item.done ? '[✓]' : '[ ]'} {item.label}（{item.detail}）
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
 
         <div className="result-stats-grid">
           <div className="result-stat-card">

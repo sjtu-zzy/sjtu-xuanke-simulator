@@ -1,4 +1,4 @@
-import { Course, Enrollment, GameMode, GameStats, Section, StudentProfile } from '../types';
+import { ChallengeGoalId, Course, Enrollment, GameMode, GameStats, PlayerRole, Section, StudentProfile } from '../types';
 
 export function parseWeeks(weeksText?: string): Set<number> | null {
   if (!weeksText) return null;
@@ -67,12 +67,16 @@ export function formatElapsed(ms: number): string {
 
 export function buildShareSummaryText(params: {
   mode: GameMode;
+  role?: PlayerRole;
+  goalId?: ChallengeGoalId;
+  endingTitle?: string;
+  titles?: string[];
   profile: StudentProfile;
   enrollments: Enrollment[];
   stats: GameStats;
   courses: Course[];
 }): string {
-  const { mode, profile, enrollments, stats, courses } = params;
+  const { mode, role, endingTitle, titles, profile, enrollments, stats, courses } = params;
   const items: { course: Course; section: Section }[] = [];
   for (const e of enrollments) {
     const c = courses.find((x) => x.id === e.courseId);
@@ -96,8 +100,10 @@ export function buildShareSummaryText(params: {
   const lotteryRate = lotteryTotal > 0 ? Math.round((stats.lotteryWon / lotteryTotal) * 100) : null;
 
   const lines = [
-    `【SJTU 抢课模拟器战绩】${mode === 'story' ? '完整还原模式' : '纯抢选极限模式'}`,
+    `【SJTU 抢课模拟器战绩】${mode === 'story' ? '完整还原模式' : '纯抢选极限模式'}${role === 'scripter' ? ' · 脚本工程师' : ''}`,
     `选手：${profile.name || '张三'}（${profile.studentId || '114514'}）`,
+    ...(endingTitle ? [`结局：「${endingTitle}」`] : []),
+    ...(titles && titles.length > 0 ? [`称号：${titles.map((t) => `[${t}]`).join(' ')}`] : []),
     `已选：${items.length} 门 / ${totalCredits.toFixed(1)} 学分 · 社区均分 ${avgRating.toFixed(2)}/5.0`,
     `构成：主修 ${majorDone}/${majorTotal} · 体育 ${peDone} · 通识 ${genEdDone} · 早八 ${early8} 节`,
     lotteryRate !== null

@@ -10,6 +10,14 @@ import {
 import { runLotteryRound } from '../utils/lottery';
 import { buildCrashDeck, rollNoticeTargetSec } from '../utils/crashDeck';
 import { clearSession, loadSession, saveSession } from '../utils/storage';
+import {
+  computeScriptTickMetrics,
+  generateGrabPy,
+  parseGrabPy,
+  SCRIPT_TEMPLATES,
+} from '../utils/scriptEngine';
+import { evaluateChallengeGoal } from '../data/challenges';
+import { evaluateEndingAndTitles } from '../utils/achievements';
 import { Section } from '../types';
 
 const makeSec = (id: string, day: number, start: number, end: number, weeks: string): Section => ({
@@ -215,5 +223,161 @@ describe('course catalog integrity', () => {
         }
       }
     }
+  });
+});
+
+describe('script engine', () => {
+  it('round-trips generateGrabPy and parseGrabPy cleanly', () => {
+    const validIds = new Set(ALL_SECTIONS.map((s) => s.id));
+    const sampleCfg = {
+      threads: 12,
+      intervalMs: 220,
+      targetSectionIds: [ALL_SECTIONS[0].id, ALL_SECTIONS[1].id],
+      autoRetry: true,
+      bypassCaptcha: false,
+    };
+    const code = generateGrabPy(sampleCfg);
+    const parsed = parseGrabPy(code, validIds);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.config).toEqual(sampleCfg);
+    }
+  });
+
+  it('rejects out-of-range parameters and unknown section IDs', () => {
+    const validIds = new Set([ALL_SECTIONS[0].id]);
+    const badThreads = generateGrabPy({
+      threads: 64,
+      intervalMs: 100,
+      targetSectionIds: [ALL_SECTIONS[0].id],
+      autoRetry: true,
+      bypassCaptcha: true,
+    }).replace('THREADS = 64', 'THREADS = 999');
+    expect(parseGrabPy(badThreads, validIds).ok).toBe(false);
+
+    const badTarget = generateGrabPy({
+      threads: 2,
+      intervalMs: 1000,
+      targetSectionIds: [ALL_SECTIONS[0].id],
+      autoRetry: false,
+      bypassCaptcha: false,
+    }).replace(ALL_SECTIONS[0].id, 'does-not-exist-99');
+    expect(parseGrabPy(badTarget, validIds).ok).toBe(false);
+  });
+
+  it('scales QPS, loadDelta, and riskDelta monotonically from safe to ddos', () => {
+    const [safe, agg, ddos] = SCRIPT_TEMPLATES.map((t) =>
+      computeScriptTickMetrics({ ...t.config, targetSectionIds: [] })
+    );
+    expect(agg.qps).toBeGreaterThan(safe.qps);
+    expect(ddos.qps).toBeGreaterThan(agg.qps);
+    expect(ddos.loadDelta).toBeGreaterThan(agg.loadDelta);
+    expect(ddos.riskDelta).toBeGreaterThan(safe.riskDelta);
+  });
+});
+
+describe('challenges and achievements', () => {
+  it('evaluates sleep_lover accurately against early-8 courses', () => {
+    const earlyCourse = COURSES.find((c) =>
+      c.sections.some((s) => s.timeSlots.some((t) => t.start === 1))
+    )!;
+    const earlySec = earlyCourse.sections.find((s) => s.timeSlots.some((t) => t.start === 1))!;
+    const resEarly = evaluateChallengeGoal(
+      'sleep_lover',
+      [{ sectionId: earlySec.id, courseId: earlyCourse.id, status: 'enrolled', round: 'story_final_grab' }],
+      COURSES
+    );
+    expect(resEarly.passed).toBe(false);
+    expect(resEarly.checklist[0].done).toBe(false);
+
+    const nonEarly = COURSES.filter((c) =>
+      c.sections.some((s) => s.timeSlots.every((t) => t.start > 1))
+    );
+    const picked = nonEarly.slice(0, 3).map((c) => ({
+      courseId: c.id,
+      sectionId: c.sections.find((s) => s.timeSlots.every((t) => t.start > 1))!.id,
+      status: 'enrolled' as const,
+      round: 'story_final_grab',
+    }));
+    const resSleep = evaluateChallengeGoal('sleep_lover', picked, COURSES);
+    expect(resSleep.checklist[0].done).toBe(true);
+    expect(resSleep.checklist[1].done).toBe(true);
+  });
+
+  it('unlocks hidden endings and meme titles correctly', () => {
+    const wafEnd = evaluateEndingAndTitles({
+      mode: 'story',
+      role: 'scripter',
+      goalId: 'free',
+      enrollments: [],
+      stats: {
+        startTime: 0,
+        endTime: 1000,
+        crashCount: 1,
+        kickoutCount: 0,
+        rateLimitCount: 3,
+        lotteryWon: 0,
+        lotteryLost: 0,
+        droppedCount: 0,
+        scriptRequests: 120,
+        serverMeltdowns: 1,
+        caughtByWaf: true,
+        snipedFromChat: 2,
+      },
+      courses: COURSES,
+      acceptedWafInterview: true,
+    });
+    expect(wafEnd.ending.id).toBe('waf_arrest');
+    expect(wafEnd.titles).toContain('429 终身会员');
+    expect(wafEnd.titles).toContain('群聊捡漏王');
+    expect(wafEnd.titles).toContain('脚本工程师');
+
+    const mastermind = evaluateEndingAndTitles({
+      mode: 'story',
+      role: 'scripter',
+      goalId: 'free',
+      enrollments: [],
+      stats: {
+        startTime: 0,
+        endTime: 1000,
+        crashCount: 2,
+        kickoutCount: 0,
+        rateLimitCount: 0,
+        lotteryWon: 0,
+        lotteryLost: 0,
+        droppedCount: 0,
+        scriptRequests: 200,
+        serverMeltdowns: 2,
+      },
+      courses: COURSES,
+      acceptedWafInterview: false,
+    });
+    expect(mastermind.ending.id).toBe('mastermind');
+    expect(mastermind.titles).toContain('机房纵火犯');
+  });
+
+  it('includes ending title and unlocked badges in share summary text', () => {
+    const text = buildShareSummaryText({
+      mode: 'story',
+      role: 'scripter',
+      endingTitle: '幕后黑手：你亲自促成了两次海选',
+      titles: ['脚本工程师', '429 终身会员'],
+      profile: { name: '张三', studentId: '114514' },
+      enrollments: [],
+      stats: {
+        startTime: 0,
+        endTime: 65_000,
+        crashCount: 3,
+        kickoutCount: 1,
+        rateLimitCount: 2,
+        lotteryWon: 2,
+        lotteryLost: 1,
+        droppedCount: 0,
+      },
+      courses: COURSES,
+    });
+    expect(text).toContain('脚本工程师');
+    expect(text).toContain('幕后黑手');
+    expect(text).toContain('[429 终身会员]');
   });
 });

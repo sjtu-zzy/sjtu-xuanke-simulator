@@ -69,6 +69,45 @@ export type GameMode = 'story' | 'speedrun';
 
 export type LagLevel = 0 | 1 | 2;
 
+export type PlayerRole = 'manual' | 'scripter';
+
+export type ChallengeGoalId = 'free' | 'gpa_king' | 'sleep_lover' | 'speed_survivor';
+
+export interface ScriptConfig {
+  threads: number;
+  intervalMs: number;
+  targetSectionIds: string[];
+  autoRetry: boolean;
+  bypassCaptcha: boolean;
+}
+
+export interface ScriptLogEntry {
+  id: string;
+  time: string;
+  level: 'info' | 'ok' | 'warn' | 'err';
+  text: string;
+}
+
+export interface ChatMessage {
+  id: string;
+  sender: string;
+  avatar: string;
+  color: string;
+  text: string;
+  time: string;
+  isSelf?: boolean;
+  isSystem?: boolean;
+  intelSectionId?: string;
+}
+
+export interface EndingInfo {
+  id: string;
+  title: string;
+  subtitle: string;
+  badge: string;
+  tone: 'gold' | 'red' | 'blue' | 'purple';
+}
+
 export type RoundPhase =
   | 'start'
   | 'story_haixuan' // 12/16 海选
@@ -147,6 +186,8 @@ export interface SavedSessionState {
   savedAt: number;
   mode: GameMode;
   lagLevel: LagLevel;
+  role?: PlayerRole;
+  goalId?: ChallengeGoalId;
   profile: StudentProfile;
   enableTutorial: boolean;
   phase: RoundPhase;
@@ -170,4 +211,9 @@ export interface GameStats {
   lotteryWon: number;
   lotteryLost: number;
   droppedCount: number;
+  scriptRequests?: number;
+  scriptSuccesses?: number;
+  serverMeltdowns?: number;
+  caughtByWaf?: boolean;
+  snipedFromChat?: number;
 }
