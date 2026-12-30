@@ -334,7 +334,9 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
         </span>
         <span>
           本学期选课要求：总学分最低 <strong>0</strong>，最高 <strong>50</strong>
-          　本学期已选学分：<strong style={{ color: '#a6192e' }}>{totalCredits.toFixed(1)}</strong>
+          <span style={{ marginLeft: 16 }}>
+            本学期已选学分：<strong style={{ color: '#a6192e' }}>{totalCredits.toFixed(1)}</strong>
+          </span>
         </span>
       </div>
 
