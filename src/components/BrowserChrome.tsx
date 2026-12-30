@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { BrowserTabId } from '../types';
 
 interface BrowserChromeProps {
@@ -11,6 +11,10 @@ interface BrowserChromeProps {
   isLoading: boolean;
   devToolsOpen: boolean;
   highlightReload?: boolean;
+  canGoBack?: boolean;
+  canGoForward?: boolean;
+  onBack?: () => void;
+  onForward?: () => void;
   onSelectTab: (tab: BrowserTabId) => void;
   onOpenSecondXuankeTab: () => void;
   onCloseSecondXuankeTab: () => void;
@@ -32,6 +36,10 @@ export const BrowserChrome: React.FC<BrowserChromeProps> = ({
   isLoading,
   devToolsOpen,
   highlightReload = false,
+  canGoBack = false,
+  canGoForward = false,
+  onBack,
+  onForward,
   onSelectTab,
   onOpenSecondXuankeTab,
   onCloseSecondXuankeTab,
@@ -42,6 +50,36 @@ export const BrowserChrome: React.FC<BrowserChromeProps> = ({
   overlay,
   devTools,
 }) => {
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const scrollMapRef = useRef<Record<string, number>>({});
+  const [siteInfoOpen, setSiteInfoOpen] = useState(false);
+  const [urlCopied, setUrlCopied] = useState(false);
+
+  // Restore saved scroll position when switching tabs
+  useEffect(() => {
+    setSiteInfoOpen(false);
+    const el = viewportRef.current;
+    if (!el) return;
+    el.scrollTop = scrollMapRef.current[activeTab] ?? 0;
+  }, [activeTab]);
+
+  let domain = url;
+  try {
+    domain = new URL(url).hostname;
+  } catch {
+    // keep raw
+  }
+
+  const handleCopyUrl = async () => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setUrlCopied(true);
+      window.setTimeout(() => setUrlCopied(false), 1800);
+    } catch {
+      // clipboard blocked
+    }
+  };
+
   return (
     <div className="browser-window">
       <div className="chrome-tabstrip">
@@ -112,10 +150,24 @@ export const BrowserChrome: React.FC<BrowserChromeProps> = ({
 
       <div className="chrome-toolbar">
         <div className="chrome-nav-btns">
-          <button type="button" className="chrome-icon-btn" disabled aria-label="后退">
+          <button
+            type="button"
+            className="chrome-icon-btn"
+            disabled={!canGoBack}
+            onClick={onBack}
+            title="后退"
+            aria-label="后退"
+          >
             ←
           </button>
-          <button type="button" className="chrome-icon-btn" disabled aria-label="前进">
+          <button
+            type="button"
+            className="chrome-icon-btn"
+            disabled={!canGoForward}
+            onClick={onForward}
+            title="前进"
+            aria-label="前进"
+          >
             →
           </button>
           <button
@@ -130,8 +182,37 @@ export const BrowserChrome: React.FC<BrowserChromeProps> = ({
         </div>
 
         <div className="chrome-omnibox">
-          <span className="chrome-lock">🔒</span>
+          <button
+            type="button"
+            className="chrome-lock-btn"
+            title="查看网站信息"
+            aria-label="查看网站信息"
+            onClick={() => setSiteInfoOpen((v) => !v)}
+          >
+            🔒
+          </button>
           <span className="chrome-url">{url}</span>
+
+          {siteInfoOpen && (
+            <div className="chrome-site-popover">
+              <div className="chrome-site-host">{domain}</div>
+              <div className="chrome-site-row ok">🔒 连接安全</div>
+              <div className="chrome-site-row">证书有效 · TLS 1.3</div>
+              <div className="chrome-site-row">Cookie：已使用 4 个</div>
+              <div className="chrome-site-actions">
+                <button type="button" className="btn-zf-query" onClick={handleCopyUrl}>
+                  {urlCopied ? '已复制' : '复制当前网址'}
+                </button>
+                <button
+                  type="button"
+                  className="btn-zf-reset"
+                  onClick={() => setSiteInfoOpen(false)}
+                >
+                  关闭
+                </button>
+              </div>
+            </div>
+          )}
         </div>
 
         <button
@@ -148,7 +229,15 @@ export const BrowserChrome: React.FC<BrowserChromeProps> = ({
 
       <div className="browser-content-wrap">
         <div className="browser-viewport-host">
-          <div className="browser-viewport">{children}</div>
+          <div
+            ref={viewportRef}
+            className="browser-viewport"
+            onScroll={(e) => {
+              scrollMapRef.current[activeTab] = e.currentTarget.scrollTop;
+            }}
+          >
+            {children}
+          </div>
           {overlay}
         </div>
         {devToolsOpen && devTools}

@@ -112,6 +112,53 @@ export interface NoticeItem {
 export interface JwcOverride {
   customTitle?: string;
   customBody?: string;
+  customDate?: string;
+  customSigner?: string;
+}
+
+export interface NetworkLogEntry {
+  id: string;
+  method: 'GET' | 'POST';
+  url: string;
+  status: number | 'failed';
+  statusText: string;
+  durationMs: number;
+  time: string;
+}
+
+export interface ConsoleLogEntry {
+  id: string;
+  level: 'log' | 'warn' | 'error';
+  message: string;
+  time: string;
+}
+
+export interface SystemNotificationItem {
+  id: string;
+  title: string;
+  body: string;
+  time: string;
+  read: boolean;
+  targetTab?: BrowserTabId;
+}
+
+export interface SavedSessionState {
+  version: 1;
+  savedAt: number;
+  mode: GameMode;
+  lagLevel: LagLevel;
+  profile: StudentProfile;
+  enableTutorial: boolean;
+  phase: RoundPhase;
+  enrolledCounts: Record<string, number>;
+  hiddenFullSectionIds: string[];
+  enrollments: Enrollment[];
+  stats: GameStats;
+  jwcActIndex: number;
+  adjustNoticePublished: boolean;
+  crashNoticePublished: boolean;
+  crashSeconds: number;
+  speedrunTimeLeft: number | null;
 }
 
 export interface GameStats {

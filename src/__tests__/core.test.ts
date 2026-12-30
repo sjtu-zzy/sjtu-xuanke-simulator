@@ -1,0 +1,219 @@
+import { describe, expect, it } from 'vitest';
+import { ALL_SECTIONS, COURSES } from '../data/courses';
+import {
+  buildShareSummaryText,
+  countEarlyEightSlots,
+  formatElapsed,
+  hasTimeOverlap,
+  parseWeeks,
+} from '../utils/schedule';
+import { runLotteryRound } from '../utils/lottery';
+import { buildCrashDeck, rollNoticeTargetSec } from '../utils/crashDeck';
+import { clearSession, loadSession, saveSession } from '../utils/storage';
+import { Section } from '../types';
+
+const makeSec = (id: string, day: number, start: number, end: number, weeks: string): Section => ({
+  id,
+  courseId: `c-${id}`,
+  sectionCode: `(${id})`,
+  teacher: '测试',
+  title: '教授',
+  timeSlots: [{ day, start, end, weeks }],
+  timeText: '',
+  location: '东中院',
+  campus: '闵行',
+  capacity: 50,
+  initialEnrolled: 10,
+  botDemand: 1,
+  botSpeed: 0.5,
+  language: '中文',
+  review: {
+    rating: 4.0,
+    reviewCount: 10,
+    tags: [],
+    summary: { grading: '', workload: '', teaching: '', advice: '' },
+    comments: [],
+  },
+});
+
+describe('schedule utils', () => {
+  it('parses ranges, odd/even weeks, and discrete lists', () => {
+    expect(Array.from(parseWeeks('2-5周') ?? [])).toEqual([2, 3, 4, 5]);
+    expect(Array.from(parseWeeks('1-7周(单)') ?? [])).toEqual([1, 3, 5, 7]);
+    expect(Array.from(parseWeeks('2-8周(双)') ?? [])).toEqual([2, 4, 6, 8]);
+    expect(Array.from(parseWeeks('3周,7周,11周,15周') ?? [])).toEqual([3, 7, 11, 15]);
+    expect(parseWeeks('')).toBeNull();
+  });
+
+  it('detects time overlaps accurately across weeks', () => {
+    const odd = makeSec('odd', 1, 1, 2, '1-15周(单)');
+    const even = makeSec('even', 1, 1, 2, '2-16周(双)');
+    const same = makeSec('same', 1, 2, 3, '3-5周');
+    const otherDay = makeSec('other', 2, 1, 2, '1-16周');
+
+    expect(hasTimeOverlap(odd, even)).toBe(false);
+    expect(hasTimeOverlap(odd, same)).toBe(true);
+    expect(hasTimeOverlap(odd, otherDay)).toBe(false);
+  });
+
+  it('counts early-8 slots and formats elapsed duration', () => {
+    const early = makeSec('e', 1, 1, 2, '1-16周');
+    const late = makeSec('l', 1, 6, 8, '1-16周');
+    expect(countEarlyEightSlots([{ section: early }, { section: late }])).toBe(1);
+    expect(formatElapsed(45_000)).toBe('45秒');
+    expect(formatElapsed(125_000)).toBe('2分05秒');
+  });
+
+  it('builds share summary text cleanly', () => {
+    const text = buildShareSummaryText({
+      mode: 'story',
+      profile: { name: '张三', studentId: '114514' },
+      enrollments: [],
+      stats: {
+        startTime: 0,
+        endTime: 65_000,
+        crashCount: 3,
+        kickoutCount: 1,
+        rateLimitCount: 0,
+        lotteryWon: 2,
+        lotteryLost: 1,
+        droppedCount: 0,
+      },
+      courses: COURSES,
+    });
+    expect(text).toContain('114514');
+    expect(text).toContain('https://fuckjwc-sjtu.pages.dev');
+  });
+});
+
+describe('lottery engine', () => {
+  it('guarantees win when enrolled <= capacity and preserves enrolled courses', () => {
+    const first = COURSES[0].sections[0];
+    const second = COURSES[1].sections[0];
+    const res = runLotteryRound({
+      enrollments: [
+        { sectionId: first.id, courseId: first.courseId, status: 'pending', round: 'story_haixuan' },
+        { sectionId: second.id, courseId: second.courseId, status: 'enrolled', round: 'story_haixuan' },
+      ],
+      enrolledCounts: { [first.id]: 10, [second.id]: 999 },
+      hiddenFullSections: new Set(),
+      courses: COURSES,
+      allSections: ALL_SECTIONS,
+      hideFullAfter: false,
+      rng: () => 0.99,
+    });
+    expect(res.won.length).toBe(1);
+    expect(res.lost.length).toBe(0);
+    expect(res.after.length).toBe(2);
+    expect(res.after.every((e) => e.status === 'enrolled')).toBe(true);
+  });
+
+  it('keeps fallback open sections for major, pe, and at least 2 gened courses when hideFullAfter is true', () => {
+    const fullCounts: Record<string, number> = {};
+    for (const s of ALL_SECTIONS) fullCounts[s.id] = s.capacity + 20;
+
+    const res = runLotteryRound({
+      enrollments: [],
+      enrolledCounts: fullCounts,
+      hiddenFullSections: new Set(),
+      courses: COURSES,
+      allSections: ALL_SECTIONS,
+      hideFullAfter: true,
+      rng: () => 0.5,
+    });
+
+    const openGenEd = COURSES.filter((c) => c.category === 'gened').filter((c) =>
+      c.sections.some((s) => !res.newHidden.has(s.id) && res.updatedCounts[s.id] < s.capacity)
+    );
+    expect(openGenEd.length).toBeGreaterThanOrEqual(2);
+
+    const openMajor = COURSES.filter((c) => c.category === 'major').every((c) =>
+      c.sections.some((s) => !res.newHidden.has(s.id) && res.updatedCounts[s.id] < s.capacity)
+    );
+    expect(openMajor).toBe(true);
+  });
+});
+
+describe('crash deck', () => {
+  it('guarantees all 4 signature failures appear in the first 4 draws', () => {
+    const deck = buildCrashDeck(true, () => 0.42);
+    const first4 = new Set(deck.slice(0, 4));
+    expect(first4.has('frozen_portal')).toBe(true);
+    expect(first4.has('session_dropped')).toBe(true);
+    expect(first4.has('raw_html_broken')).toBe(true);
+    expect(first4.has('white_screen')).toBe(true);
+    expect(deck.length).toBe(12);
+  });
+
+  it('rolls notice target time strictly between 1m20s and 2m00s after start (80..120s)', () => {
+    expect(rollNoticeTargetSec(() => 0)).toBe(80);
+    expect(rollNoticeTargetSec(() => 0.999)).toBe(120);
+  });
+});
+
+describe('storage safety', () => {
+  it('returns null safely when window.localStorage is unavailable', () => {
+    clearSession();
+    expect(loadSession()).toBeNull();
+    expect(
+      saveSession({
+        version: 1,
+        savedAt: Date.now(),
+        mode: 'story',
+        lagLevel: 1,
+        profile: { name: '张三', studentId: '114514' },
+        enableTutorial: true,
+        phase: 'story_haixuan',
+        enrolledCounts: {},
+        hiddenFullSectionIds: [],
+        enrollments: [],
+        stats: {
+          startTime: 1,
+          endTime: 1,
+          crashCount: 0,
+          kickoutCount: 0,
+          rateLimitCount: 0,
+          lotteryWon: 0,
+          lotteryLost: 0,
+          droppedCount: 0,
+        },
+        jwcActIndex: 1,
+        adjustNoticePublished: false,
+        crashNoticePublished: false,
+        crashSeconds: 0,
+        speedrunTimeLeft: null,
+      })
+    ).toBe(false);
+  });
+});
+
+describe('course catalog integrity', () => {
+  it('has 26 courses and 46 unique valid sections with >=5 comments and zero legacy strings', () => {
+    expect(COURSES.length).toBe(26);
+    expect(ALL_SECTIONS.length).toBe(46);
+
+    const courseIds = new Set<string>();
+    const sectionIds = new Set<string>();
+    const blob = JSON.stringify(COURSES);
+    expect(blob).not.toContain('上海交通大学');
+    expect(blob).not.toContain('525010910001');
+
+    for (const c of COURSES) {
+      expect(courseIds.has(c.id)).toBe(false);
+      courseIds.add(c.id);
+      for (const s of c.sections) {
+        expect(sectionIds.has(s.id)).toBe(false);
+        sectionIds.add(s.id);
+        expect(s.review.comments.length).toBeGreaterThanOrEqual(5);
+        expect(s.capacity).toBeGreaterThan(0);
+        for (const slot of s.timeSlots) {
+          expect(slot.day).toBeGreaterThanOrEqual(1);
+          expect(slot.day).toBeLessThanOrEqual(7);
+          expect(slot.start).toBeGreaterThanOrEqual(1);
+          expect(slot.end).toBeLessThanOrEqual(14);
+          expect(slot.end).toBeGreaterThanOrEqual(slot.start);
+        }
+      }
+    }
+  });
+});

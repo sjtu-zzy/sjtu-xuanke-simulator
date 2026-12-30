@@ -1,25 +1,32 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { JwcOverride, NoticeItem } from '../types';
 import { JWC_NOTICES } from '../data/notices';
 
 interface JwcTabProps {
   actIndex: number; // 1..8
   override: JwcOverride;
+  selectedNoticeId: string | null;
+  onSelectNotice: (noticeId: string) => void;
   onNoticeViewed: (noticeId: string) => void;
 }
 
-export const JwcTab: React.FC<JwcTabProps> = ({ actIndex, override, onNoticeViewed }) => {
+export const JwcTab: React.FC<JwcTabProps> = ({
+  actIndex,
+  override,
+  selectedNoticeId,
+  onSelectNotice,
+  onNoticeViewed,
+}) => {
+  const [viewBumps, setViewBumps] = useState<Record<string, number>>({});
+  const [previewOpen, setPreviewOpen] = useState(false);
+
   const notices = useMemo(
     () => JWC_NOTICES.filter((n) => n.unlockedAtAct <= actIndex),
     [actIndex]
   );
 
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  useEffect(() => {
-    setSelectedId(null);
-  }, [actIndex]);
   const activeNotice: NoticeItem | null =
-    notices.find((n) => n.id === selectedId) ?? notices[0] ?? null;
+    notices.find((n) => n.id === selectedNoticeId) ?? notices[0] ?? null;
 
   const displayTitle = override.customTitle?.trim()
     ? override.customTitle
@@ -30,9 +37,19 @@ export const JwcTab: React.FC<JwcTabProps> = ({ actIndex, override, onNoticeView
       ? [override.customBody, ...activeNotice.paragraphs.slice(1)]
       : activeNotice?.paragraphs ?? [];
 
-  const displayDate = activeNotice?.date ?? '';
-  const displaySignDate = activeNotice?.signDate ?? '';
-  const displaySigner = activeNotice?.signer ?? '教务处';
+  const displayDate = override.customDate?.trim()
+    ? override.customDate
+    : activeNotice?.date ?? '';
+  const displaySignDate = override.customDate?.trim()
+    ? override.customDate
+    : activeNotice?.signDate ?? '';
+  const displaySigner = override.customSigner?.trim()
+    ? override.customSigner
+    : activeNotice?.signer ?? '教务处';
+
+  const displayViews = activeNotice
+    ? activeNotice.views + (viewBumps[activeNotice.id] ?? 0)
+    : 0;
 
   return (
     <div className="jwc-page">
@@ -56,8 +73,9 @@ export const JwcTab: React.FC<JwcTabProps> = ({ actIndex, override, onNoticeView
                 key={n.id}
                 className={activeNotice?.id === n.id ? 'active' : ''}
                 onClick={() => {
-                  setSelectedId(n.id);
+                  onSelectNotice(n.id);
                   onNoticeViewed(n.id);
+                  setViewBumps((prev) => ({ ...prev, [n.id]: (prev[n.id] ?? 0) + 1 }));
                 }}
               >
                 <div className="jwc-li-title">{n.title}</div>
@@ -83,7 +101,7 @@ export const JwcTab: React.FC<JwcTabProps> = ({ actIndex, override, onNoticeView
 
               <div className="notice-banner-title">{displayTitle}</div>
               <div className="notice-meta">
-                发布日期：{displayDate}　　点击量：{activeNotice.views}
+                发布日期：{displayDate}　　点击量：{displayViews}
               </div>
 
               {displayParagraphs.map((p, idx) => (
@@ -120,6 +138,17 @@ export const JwcTab: React.FC<JwcTabProps> = ({ actIndex, override, onNoticeView
                 </table>
               )}
 
+              <div className="jwc-attachment-box">
+                <span>附件：</span>
+                <button
+                  type="button"
+                  className="jwc-attachment-link"
+                  onClick={() => setPreviewOpen(true)}
+                >
+                  2026-2027学年春季学期本科生选课操作说明.pdf
+                </button>
+              </div>
+
               <div className="notice-sign">
                 <div>{displaySigner}</div>
                 <div>{displaySignDate}</div>
@@ -128,6 +157,37 @@ export const JwcTab: React.FC<JwcTabProps> = ({ actIndex, override, onNoticeView
           )}
         </article>
       </div>
+
+      {previewOpen && (
+        <div className="modal-backdrop" onClick={() => setPreviewOpen(false)}>
+          <div
+            className="modal-card"
+            style={{ maxWidth: 640 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-hdr">
+              <strong>附件预览 · 2026-2027学年春季学期本科生选课操作说明.pdf</strong>
+              <button
+                type="button"
+                className="btn-zf-reset"
+                onClick={() => setPreviewOpen(false)}
+              >
+                关闭
+              </button>
+            </div>
+            <div className="modal-body jwc-pdf-mock">
+              <h3>一、选课前准备</h3>
+              <p>1. 请提前登录教学信息服务网核对培养计划，避免在开放瞬间集中查询。</p>
+              <p>2. 禁止在多个浏览器标签页同时登录同一账号，否则先登录的会话将被踢下线。</p>
+              <h3>二、海选与筛选</h3>
+              <p>海选阶段不设人数上限，选课先后与最终中签结果无关，请勿反复刷新或高频点击页签。</p>
+              <h3>三、抢选与退改</h3>
+              <p>如遇页面长时间无响应、502/504 网关超时或连接重置，请耐心等待并避免使用任何自动化脚本。</p>
+              <div className="jwc-pdf-footer">海上浇透大学教务处 · 第 1 / 1 页</div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

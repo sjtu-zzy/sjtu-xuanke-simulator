@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Enrollment, GameMode, GameStats, StudentProfile } from '../types';
 import { COURSES, findSection } from '../data/courses';
 import { exportTimetablePng } from '../utils/exportTimetable';
+import { buildShareSummaryText, countEarlyEightSlots, formatElapsed } from '../utils/schedule';
 
 interface ResultReportProps {
   mode: GameMode;
@@ -147,6 +148,7 @@ export const ResultReport: React.FC<ResultReportProps> = ({
   onRestart,
 }) => {
   const [exported, setExported] = useState(false);
+  const [copied, setCopied] = useState(false);
 
   const items = enrollments
     .map((e) => {
@@ -164,6 +166,12 @@ export const ResultReport: React.FC<ResultReportProps> = ({
   const majorDone = COURSES.filter((c) => c.category === 'major').filter((c) =>
     items.some((x) => x.course.id === c.id)
   ).length;
+  const peDone = items.filter((x) => x.course.category === 'pe').length;
+  const genEdDone = items.filter((x) => x.course.category === 'gened').length;
+  const early8Count = countEarlyEightSlots(items);
+  const elapsedLabel = formatElapsed(stats.endTime - stats.startTime);
+  const lotteryTotal = stats.lotteryWon + stats.lotteryLost;
+  const lotteryPct = lotteryTotal > 0 ? `${Math.round((stats.lotteryWon / lotteryTotal) * 100)}%` : '—';
 
   const printDate = mode === 'story' ? '2026-12-31' : '2026-12-28';
 
@@ -172,6 +180,23 @@ export const ResultReport: React.FC<ResultReportProps> = ({
     if (ok) {
       setExported(true);
       setTimeout(() => setExported(false), 2500);
+    }
+  };
+
+  const handleCopyShare = async () => {
+    const text = buildShareSummaryText({
+      mode,
+      profile,
+      enrollments,
+      stats,
+      courses: COURSES,
+    });
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2200);
+    } catch {
+      window.prompt('复制以下战绩文案：', text);
     }
   };
 
@@ -186,9 +211,38 @@ export const ResultReport: React.FC<ResultReportProps> = ({
             {totalCredits.toFixed(1)} 学分 · 社区均分 {avgRating.toFixed(2)} / 5.0
           </h1>
           <div style={{ fontSize: 13, opacity: 0.92 }}>
-            主修完成 {majorDone}/{majorTotal} · 海选中签 {stats.lotteryWon}/
-            {stats.lotteryWon + stats.lotteryLost} · 遭遇炸服 {stats.crashCount} 次 · 踢下线{' '}
-            {stats.kickoutCount} 次
+            用时 {elapsedLabel} · 早八 {early8Count} 节 · 海选中签 {stats.lotteryWon}/{lotteryTotal}（{lotteryPct}）
+          </div>
+        </div>
+
+        <div className="result-stats-grid">
+          <div className="result-stat-card">
+            <div className="rsc-val">
+              {majorDone}/{majorTotal}
+            </div>
+            <div className="rsc-lbl">主修完成</div>
+          </div>
+          <div className="result-stat-card">
+            <div className="rsc-val">
+              {peDone} / {genEdDone}
+            </div>
+            <div className="rsc-lbl">体育 / 通识</div>
+          </div>
+          <div className="result-stat-card">
+            <div className="rsc-val">{early8Count} 节</div>
+            <div className="rsc-lbl">早八指数</div>
+          </div>
+          <div className="result-stat-card">
+            <div className="rsc-val">{stats.crashCount} 次</div>
+            <div className="rsc-lbl">遭遇炸服</div>
+          </div>
+          <div className="result-stat-card">
+            <div className="rsc-val">{stats.kickoutCount} 次</div>
+            <div className="rsc-lbl">踢下线</div>
+          </div>
+          <div className="result-stat-card">
+            <div className="rsc-val">{stats.rateLimitCount} 次</div>
+            <div className="rsc-lbl">触发 429</div>
           </div>
         </div>
 
@@ -203,6 +257,9 @@ export const ResultReport: React.FC<ResultReportProps> = ({
         </div>
 
         <div className="result-actions">
+          <button type="button" className="btn-zf-query" onClick={handleCopyShare}>
+            {copied ? '已复制战绩文案 ✓' : '复制战绩文案'}
+          </button>
           <button type="button" className="btn-zf-query" onClick={() => onRestart('story')}>
             重新开始完整还原
           </button>

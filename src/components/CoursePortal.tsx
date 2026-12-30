@@ -8,8 +8,12 @@ import {
   StudentProfile,
 } from '../types';
 import { SelectedDrawer } from './SelectedDrawer';
+import { hasTimeOverlap } from '../utils/schedule';
+
+export { hasTimeOverlap };
 
 type PortalTab = 'major' | 'ethnic' | 'intl' | 'pe' | 'gened' | 'public';
+type CapacitySort = 'default' | 'avail_desc' | 'enrolled_desc';
 
 export type CrashPortalMode =
   | 'not_open'
@@ -51,49 +55,6 @@ const ROUND_INFO: Record<string, { name: string; range: string }> = {
   speedrun_live: { name: '抢选', range: '2026-12-28 20:45:00 - 2027-01-04 17:00:00' },
 };
 
-function parseWeeks(weeksText?: string): Set<number> | null {
-  if (!weeksText) return null;
-  const result = new Set<number>();
-  const parts = weeksText.split(/[,，]/);
-  for (const raw of parts) {
-    const part = raw.trim();
-    if (!part) continue;
-    const oddOnly = part.includes('单');
-    const evenOnly = part.includes('双');
-    const rangeMatch = part.match(/(\d+)\s*-\s*(\d+)/);
-    if (rangeMatch) {
-      const start = Number(rangeMatch[1]);
-      const end = Number(rangeMatch[2]);
-      for (let w = start; w <= end; w += 1) {
-        if (oddOnly && w % 2 === 0) continue;
-        if (evenOnly && w % 2 === 1) continue;
-        result.add(w);
-      }
-      continue;
-    }
-    const singleMatch = part.match(/(\d+)/);
-    if (singleMatch) {
-      result.add(Number(singleMatch[1]));
-    }
-  }
-  return result.size > 0 ? result : null;
-}
-
-export function hasTimeOverlap(a: Section, b: Section): boolean {
-  for (const sa of a.timeSlots) {
-    for (const sb of b.timeSlots) {
-      if (sa.day !== sb.day || sa.start > sb.end || sb.start > sa.end) continue;
-      const wa = parseWeeks(sa.weeks);
-      const wb = parseWeeks(sb.weeks);
-      if (!wa || !wb) return true;
-      for (const w of wa) {
-        if (wb.has(w)) return true;
-      }
-    }
-  }
-  return false;
-}
-
 export const CoursePortal: React.FC<CoursePortalProps> = ({
   courses,
   profile,
@@ -125,6 +86,11 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
   const [conflictFilter, setConflictFilter] = useState<'all' | 'no'>('all');
   const [langFilter, setLangFilter] = useState<'all' | 'zh' | 'other'>('all');
   const [expandedCourseId, setExpandedCourseId] = useState<string | null>(null);
+  const [filtersOpen, setFiltersOpen] = useState(true);
+  const [capacitySort, setCapacitySort] = useState<CapacitySort>('default');
+  const [detailTarget, setDetailTarget] = useState<{ course: Course; section: Section } | null>(
+    null
+  );
   const tabSwitchTimesRef = useRef<number[]>([]);
 
   const selectedSectionIds = useMemo(
@@ -139,15 +105,16 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
   }, [isBusy, portalFrozen, phase, crashPortalMode]);
 
   useEffect(() => {
-    if (!tabRateAlert) return;
+    if (!tabRateAlert && !detailTarget) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setTabRateAlert(null);
+        if (detailTarget) setDetailTarget(null);
+        else if (tabRateAlert) setTabRateAlert(null);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [tabRateAlert]);
+  }, [tabRateAlert, detailTarget]);
 
   useEffect(() => {
     if (isRepair && activeTab === 'major') {
@@ -164,6 +131,8 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
     setConflictFilter('all');
     setLangFilter('all');
     setTabRateAlert(null);
+    setDetailTarget(null);
+    setCapacitySort('default');
     tabSwitchTimesRef.current = [];
     if (phase === 'story_re_haixuan_1') {
       setActiveTab('major');
@@ -233,7 +202,18 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
           if (langFilter === 'other' && s.language === '中文') return false;
           return true;
         });
-        return { ...c, sections: secs };
+        const sortedSecs =
+          capacitySort === 'default'
+            ? secs
+            : [...secs].sort((a, b) => {
+                const ca = enrolledCounts[a.id] ?? a.initialEnrolled;
+                const cb = enrolledCounts[b.id] ?? b.initialEnrolled;
+                if (capacitySort === 'avail_desc') {
+                  return b.capacity - cb - (a.capacity - ca);
+                }
+                return cb - ca;
+              });
+        return { ...c, sections: sortedSecs };
       })
       .filter((c) => c.sections.length > 0);
   }, [
@@ -246,6 +226,7 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
     availFilter,
     conflictFilter,
     langFilter,
+    capacitySort,
     hiddenFullSections,
     enrolledCounts,
     selectedSectionIds,
@@ -429,9 +410,16 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
             <button type="button" className="btn-zf-reset" onClick={handleReset}>
               重置条件
             </button>
+            <button
+              type="button"
+              className="zf-filter-toggle-btn"
+              onClick={() => setFiltersOpen((v) => !v)}
+            >
+              {filtersOpen ? '收起筛选 ▴' : '展开筛选 ▾'}
+            </button>
           </div>
 
-          <div className="zf-filter-tags">
+          {filtersOpen && <div className="zf-filter-tags">
             {activeTab === 'gened' && (
               <div className="zf-tag-group">
                 <span className="zf-tag-lbl">课程归属：</span>
@@ -517,7 +505,7 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
                 </button>
               ))}
             </div>
-          </div>
+          </div>}
         </div>
 
         {toast && <div className={`zf-inline-toast ${toast.type}`}>{toast.text}</div>}
@@ -565,7 +553,28 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
                           <th>选课备注</th>
                           <th>课程性质</th>
                           <th>授课语言</th>
-                          <th>已选/容量</th>
+                          <th
+                            className="zf-sort-th"
+                            title="点击切换按余量/已选人数排序"
+                            onClick={() =>
+                              setCapacitySort((s) =>
+                                s === 'default'
+                                  ? 'avail_desc'
+                                  : s === 'avail_desc'
+                                  ? 'enrolled_desc'
+                                  : 'default'
+                              )
+                            }
+                          >
+                            已选/容量{' '}
+                            <span className="zf-sort-icon">
+                              {capacitySort === 'avail_desc'
+                                ? '↓余量'
+                                : capacitySort === 'enrolled_desc'
+                                ? '↑已选'
+                                : '↕'}
+                            </span>
+                          </th>
                           <th style={{ textAlign: 'center', width: 72 }}>操作</th>
                         </tr>
                       </thead>
@@ -587,7 +596,13 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
                               key={section.id}
                               className={isEffectivelyPicked ? 'zf-row-picked' : ''}
                             >
-                              <td className="zf-link-cell">{section.sectionCode}</td>
+                              <td
+                                className="zf-link-cell zf-clickable"
+                                title="点击查看教学班详细信息"
+                                onClick={() => setDetailTarget({ course, section })}
+                              >
+                                {section.sectionCode}
+                              </td>
                               <td>
                                 <div className="zf-teacher-name">【{section.teacher}】</div>
                                 <div className="zf-teacher-title">{section.title}</div>
@@ -684,6 +699,90 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
         onRequestDrop={onRequestDrop}
         onOpenTimetableModal={onOpenTimetableModal}
       />
+
+      {detailTarget && (
+        <div className="modal-backdrop" onClick={() => setDetailTarget(null)}>
+          <div
+            className="modal-card"
+            style={{ maxWidth: 560 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-hdr">
+              <strong>教学班详细信息</strong>
+              <button
+                type="button"
+                className="btn-zf-reset"
+                onClick={() => setDetailTarget(null)}
+              >
+                关闭
+              </button>
+            </div>
+            <div className="modal-body">
+              <table className="zf-detail-table">
+                <tbody>
+                  <tr>
+                    <th>课程号</th>
+                    <td>{detailTarget.course.code}</td>
+                    <th>课程名称</th>
+                    <td>{detailTarget.course.name}</td>
+                  </tr>
+                  <tr>
+                    <th>教学班</th>
+                    <td colSpan={3}>{detailTarget.section.sectionCode}</td>
+                  </tr>
+                  <tr>
+                    <th>授课教师</th>
+                    <td>
+                      {detailTarget.section.teacher}（{detailTarget.section.title}）
+                    </td>
+                    <th>学分</th>
+                    <td>{detailTarget.course.credits.toFixed(1)}</td>
+                  </tr>
+                  <tr>
+                    <th>开课学院</th>
+                    <td>{detailTarget.course.college}</td>
+                    <th>校区</th>
+                    <td>{detailTarget.section.campus}</td>
+                  </tr>
+                  <tr>
+                    <th>上课时间</th>
+                    <td colSpan={3}>{detailTarget.section.timeText}</td>
+                  </tr>
+                  <tr>
+                    <th>教学地点</th>
+                    <td>{detailTarget.section.location}</td>
+                    <th>授课语言</th>
+                    <td>{detailTarget.section.language}</td>
+                  </tr>
+                  <tr>
+                    <th>课程性质</th>
+                    <td>{detailTarget.course.property}</td>
+                    <th>已选/容量</th>
+                    <td>
+                      {enrolledCounts[detailTarget.section.id] ??
+                        detailTarget.section.initialEnrolled}
+                      /{detailTarget.section.capacity}
+                    </td>
+                  </tr>
+                  <tr>
+                    <th>选课备注</th>
+                    <td colSpan={3}>{detailTarget.section.note || '无'}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div className="modal-ftr">
+              <button
+                type="button"
+                className="btn-zf-query"
+                onClick={() => setDetailTarget(null)}
+              >
+                确定
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {tabRateAlert && (
         <div className="modal-backdrop" onClick={() => setTabRateAlert(null)}>

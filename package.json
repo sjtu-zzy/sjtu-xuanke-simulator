@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "test": "vitest run",
     "preview": "vite preview",
     "deploy": "npm run build && wrangler pages deploy dist --project-name fuckjwc-sjtu --branch main"
   },
@@ -19,6 +20,7 @@
     "@vitejs/plugin-react": "^4.3.4",
     "typescript": "^5.7.3",
     "vite": "^6.2.0",
+    "vitest": "^5.1.2",
     "wrangler": "^4.10.0"
   }
 }

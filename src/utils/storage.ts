@@ -1,0 +1,139 @@
+import { ReviewComment, RoundPhase, SavedSessionState } from '../types';
+
+const SAVE_KEY = 'sjtu-xuanke-save-v1';
+const COMMUNITY_KEY = 'sjtu-xuanke-community-v1';
+
+const VALID_PHASES: RoundPhase[] = [
+  'story_haixuan',
+  'story_2045_crash',
+  'story_repair_window',
+  'story_re_haixuan_1',
+  'story_re_haixuan_2',
+  'story_final_grab',
+  'speedrun_countdown',
+  'speedrun_live',
+];
+
+export interface CommunityLocalState {
+  likedKeys: string[];
+  userComments: Record<string, ReviewComment[]>;
+}
+
+function getSafeStorage(): Storage | null {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return null;
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+export function saveSession(state: SavedSessionState): boolean {
+  const storage = getSafeStorage();
+  if (!storage) return false;
+  try {
+    storage.setItem(SAVE_KEY, JSON.stringify(state));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function loadSession(): SavedSessionState | null {
+  const storage = getSafeStorage();
+  if (!storage) return null;
+  try {
+    const raw = storage.getItem(SAVE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<SavedSessionState>;
+    if (!parsed || parsed.version !== 1) return null;
+    if (!parsed.phase || !VALID_PHASES.includes(parsed.phase)) return null;
+    if (parsed.mode !== 'story' && parsed.mode !== 'speedrun') return null;
+    if (parsed.lagLevel !== 0 && parsed.lagLevel !== 1 && parsed.lagLevel !== 2) return null;
+    if (!parsed.profile || typeof parsed.profile.name !== 'string' || typeof parsed.profile.studentId !== 'string') {
+      return null;
+    }
+    if (!Array.isArray(parsed.enrollments) || !Array.isArray(parsed.hiddenFullSectionIds)) {
+      return null;
+    }
+    if (!parsed.enrolledCounts || typeof parsed.enrolledCounts !== 'object') {
+      return null;
+    }
+    if (!parsed.stats || typeof parsed.stats.startTime !== 'number') {
+      return null;
+    }
+    return {
+      version: 1,
+      savedAt: typeof parsed.savedAt === 'number' ? parsed.savedAt : Date.now(),
+      mode: parsed.mode,
+      lagLevel: parsed.lagLevel,
+      profile: {
+        name: parsed.profile.name.trim() || '张三',
+        studentId: parsed.profile.studentId.trim() || '114514',
+      },
+      enableTutorial: Boolean(parsed.enableTutorial),
+      phase: parsed.phase,
+      enrolledCounts: parsed.enrolledCounts,
+      hiddenFullSectionIds: parsed.hiddenFullSectionIds.filter((x): x is string => typeof x === 'string'),
+      enrollments: parsed.enrollments,
+      stats: parsed.stats,
+      jwcActIndex: typeof parsed.jwcActIndex === 'number' ? parsed.jwcActIndex : 1,
+      adjustNoticePublished: Boolean(parsed.adjustNoticePublished),
+      crashNoticePublished: Boolean(parsed.crashNoticePublished),
+      crashSeconds: typeof parsed.crashSeconds === 'number' ? parsed.crashSeconds : 0,
+      speedrunTimeLeft: typeof parsed.speedrunTimeLeft === 'number' ? parsed.speedrunTimeLeft : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function clearSession(): void {
+  const storage = getSafeStorage();
+  if (!storage) return;
+  try {
+    storage.removeItem(SAVE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function loadCommunityState(): CommunityLocalState {
+  const storage = getSafeStorage();
+  if (!storage) return { likedKeys: [], userComments: {} };
+  try {
+    const raw = storage.getItem(COMMUNITY_KEY);
+    if (!raw) return { likedKeys: [], userComments: {} };
+    const parsed = JSON.parse(raw) as Partial<CommunityLocalState>;
+    const likedKeys = Array.isArray(parsed?.likedKeys)
+      ? parsed.likedKeys.filter((x): x is string => typeof x === 'string')
+      : [];
+    const userComments: Record<string, ReviewComment[]> = {};
+    if (parsed?.userComments && typeof parsed.userComments === 'object') {
+      for (const [secId, list] of Object.entries(parsed.userComments)) {
+        if (Array.isArray(list)) {
+          userComments[secId] = list.filter(
+            (c): c is ReviewComment =>
+              Boolean(c) &&
+              typeof c.author === 'string' &&
+              typeof c.content === 'string' &&
+              typeof c.stars === 'number'
+          );
+        }
+      }
+    }
+    return { likedKeys, userComments };
+  } catch {
+    return { likedKeys: [], userComments: {} };
+  }
+}
+
+export function saveCommunityState(state: CommunityLocalState): void {
+  const storage = getSafeStorage();
+  if (!storage) return;
+  try {
+    storage.setItem(COMMUNITY_KEY, JSON.stringify(state));
+  } catch {
+    // ignore quota errors
+  }
+}

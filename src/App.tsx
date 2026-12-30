@@ -1,23 +1,32 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BrowserTabId,
+  ConsoleLogEntry,
   Course,
   Enrollment,
   GameMode,
   GameStats,
   JwcOverride,
   LagLevel,
+  NetworkLogEntry,
   RoundPhase,
+  SavedSessionState,
   Section,
   StudentProfile,
+  SystemNotificationItem,
 } from './types';
 import { ALL_SECTIONS, COURSES, findSection } from './data/courses';
+import { JWC_NOTICES } from './data/notices';
+import { hasTimeOverlap } from './utils/schedule';
+import { runLotteryRound } from './utils/lottery';
+import { buildCrashDeck, CrashOutcome, rollNoticeTargetSec } from './utils/crashDeck';
+import { clearSession, loadSession, saveSession } from './utils/storage';
 import { StartScreen } from './components/StartScreen';
 import { BrowserChrome } from './components/BrowserChrome';
 import { DevToolsPanel } from './components/DevToolsPanel';
 import { WindowsTaskbar } from './components/WindowsTaskbar';
 import { JAccountPage } from './components/JAccountPage';
-import { CoursePortal, CrashPortalMode, hasTimeOverlap } from './components/CoursePortal';
+import { CoursePortal, CrashPortalMode } from './components/CoursePortal';
 import { CommunityTab } from './components/CommunityTab';
 import { JwcTab } from './components/JwcTab';
 import { ChaosOverlay, ChaosState } from './components/ChaosOverlay';
@@ -33,68 +42,6 @@ const URL_MAP: Record<string, string> = {
   xuanke: 'https://i.sjtu.edu.cn/xsxk/zzxkyzb_cxZzxkYzbIndex.html?gnmkdm=N253512&layout=default',
   community: 'https://course.sjtu.plus/',
   jwc: 'https://www.jwc.sjtu.edu.cn/content.jsp?urltype=news.NewsContentUrl&wbtreeid=1222&wbnewsid=138561',
-};
-
-type CrashOutcome =
-  | 'frozen_portal'
-  | 'raw_html_broken'
-  | 'session_dropped'
-  | 'white_screen'
-  | 'blank_loading'
-  | 'gateway_500'
-  | 'gateway_502'
-  | 'gateway_504'
-  | 'chrome_empty'
-  | 'chrome_reset'
-  | 'chrome_timeout'
-  | 'stale_empty';
-
-const shuffle = <T,>(arr: T[]): T[] => {
-  const copy = [...arr];
-  for (let i = copy.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [copy[i], copy[j]] = [copy[j], copy[i]];
-  }
-  return copy;
-};
-
-const rollNoticeTargetSec = () => 5 + 75 + Math.floor(Math.random() * 41);
-
-const buildCrashDeck = (guaranteeEarlyVaried = false): CrashOutcome[] => {
-  const all: CrashOutcome[] = [
-    'frozen_portal',
-    'raw_html_broken',
-    'session_dropped',
-    'white_screen',
-    'blank_loading',
-    'gateway_500',
-    'gateway_502',
-    'gateway_504',
-    'chrome_empty',
-    'chrome_reset',
-    'chrome_timeout',
-    'stale_empty',
-  ];
-  if (!guaranteeEarlyVaried) {
-    return shuffle(all);
-  }
-  const restPool = shuffle<CrashOutcome>([
-    'blank_loading',
-    'gateway_500',
-    'gateway_502',
-    'gateway_504',
-    'chrome_empty',
-    'chrome_reset',
-    'chrome_timeout',
-    'stale_empty',
-  ]);
-  const early = shuffle<CrashOutcome>([
-    'frozen_portal',
-    'session_dropped',
-    'raw_html_broken',
-    'white_screen',
-  ]);
-  return [...early, ...restPool];
 };
 
 const createInitialCounts = (mode: GameMode): Record<string, number> => {
@@ -124,6 +71,22 @@ const createEmptyStats = (): GameStats => ({
   droppedCount: 0,
 });
 
+const nowTimeStr = () => {
+  const d = new Date();
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(
+    2,
+    '0'
+  )}:${String(d.getSeconds()).padStart(2, '0')}`;
+};
+
+const formatClockSec = (baseSec: number, delta: number) => {
+  const totalSec = (baseSec + delta) % 86400;
+  const hh = String(Math.floor(totalSec / 3600)).padStart(2, '0');
+  const mm = String(Math.floor((totalSec % 3600) / 60)).padStart(2, '0');
+  const ss = String(totalSec % 60).padStart(2, '0');
+  return `${hh}:${mm}:${ss}`;
+};
+
 interface LotteryModalData {
   title: string;
   before: Enrollment[];
@@ -136,6 +99,7 @@ interface LotteryModalData {
 }
 
 export default function App() {
+  const [savedSession, setSavedSession] = useState<SavedSessionState | null>(() => loadSession());
   const [mode, setMode] = useState<GameMode>('story');
   const [lagLevel, setLagLevel] = useState<LagLevel>(1);
   const [profile, setProfile] = useState<StudentProfile>({ name: '张三', studentId: '114514' });
@@ -150,8 +114,22 @@ export default function App() {
     xuanke2: false,
   });
 
+  // Per-tab Back/Forward history stacks for community & jwc
+  const [communityHistory, setCommunityHistory] = useState<(string | null)[]>([null]);
+  const [communityIdx, setCommunityIdx] = useState(0);
+  const [jwcHistory, setJwcHistory] = useState<(string | null)[]>([null]);
+  const [jwcIdx, setJwcIdx] = useState(0);
+
+  // DevTools & live logs
   const [devToolsOpen, setDevToolsOpen] = useState(false);
-  const [jwcOverride, setJwcOverride] = useState<JwcOverride>({ customTitle: '', customBody: '' });
+  const [jwcOverride, setJwcOverride] = useState<JwcOverride>({
+    customTitle: '',
+    customBody: '',
+    customDate: '',
+    customSigner: '',
+  });
+  const [networkLogs, setNetworkLogs] = useState<NetworkLogEntry[]>([]);
+  const [consoleLogs, setConsoleLogs] = useState<ConsoleLogEntry[]>([]);
   const [jwcActIndex, setJwcActIndex] = useState(1);
   const [jwcUnread, setJwcUnread] = useState(false);
 
@@ -166,17 +144,19 @@ export default function App() {
     null
   );
   const [sysToast, setSysToast] = useState<{ title: string; body: string } | null>(null);
+  const [notifications, setNotifications] = useState<SystemNotificationItem[]>([]);
   const [chaos, setChaos] = useState<ChaosState>({ type: 'none' });
   const [chaosScope, setChaosScope] = useState<'all' | 'xuanke' | 'xuanke2'>('all');
   const [crashPortalMode, setCrashPortalMode] = useState<CrashPortalMode>('not_open');
   const [portalFrozen, setPortalFrozen] = useState(false);
   const [ghostSectionId, setGhostSectionId] = useState<string | null>(null);
-  const [sessionDroppedTabs, setSessionDroppedTabs] = useState<{ xuanke: boolean; xuanke2: boolean }>({
-    xuanke: false,
-    xuanke2: false,
-  });
+  const [sessionDroppedTabs, setSessionDroppedTabs] = useState<{
+    xuanke: boolean;
+    xuanke2: boolean;
+  }>({ xuanke: false, xuanke2: false });
   const [loginError, setLoginError] = useState<string | null>(null);
   const [crashSeconds, setCrashSeconds] = useState(0);
+  const [finalGrabSeconds, setFinalGrabSeconds] = useState(0);
   const [crashNoticePublished, setCrashNoticePublished] = useState(false);
   const [adjustNoticePublished, setAdjustNoticePublished] = useState(false);
 
@@ -198,6 +178,7 @@ export default function App() {
   const activeTabRef = useRef(activeTab);
   const loggedInTabRef = useRef(loggedInTab);
   const handleBrowserReloadRef = useRef<() => void>(() => {});
+  const logSeqRef = useRef(0);
 
   enrolledCountsRef.current = enrolledCounts;
   enrollmentsRef.current = enrollments;
@@ -207,28 +188,74 @@ export default function App() {
   const hasActiveSession =
     loggedInTab === 'xuanke' || (loggedInTab === 'xuanke2' && hasSecondXuankeTab);
 
+  const logConsole = useCallback((level: 'log' | 'warn' | 'error', message: string) => {
+    logSeqRef.current += 1;
+    const entry: ConsoleLogEntry = {
+      id: `c-${logSeqRef.current}`,
+      level,
+      message,
+      time: nowTimeStr(),
+    };
+    setConsoleLogs((prev) => [entry, ...prev].slice(0, 80));
+  }, []);
+
+  const logNetwork = useCallback(
+    (
+      method: 'GET' | 'POST',
+      url: string,
+      status: number | 'failed',
+      statusText: string,
+      durationMs: number
+    ) => {
+      logSeqRef.current += 1;
+      const entry: NetworkLogEntry = {
+        id: `n-${logSeqRef.current}`,
+        method,
+        url,
+        status,
+        statusText,
+        durationMs: Math.round(durationMs),
+        time: nowTimeStr(),
+      };
+      setNetworkLogs((prev) => [entry, ...prev].slice(0, 60));
+    },
+    []
+  );
+
+  const pushSystemNotification = useCallback(
+    (title: string, body: string, targetTab: BrowserTabId = 'jwc') => {
+      logSeqRef.current += 1;
+      const item: SystemNotificationItem = {
+        id: `sn-${logSeqRef.current}`,
+        title,
+        body,
+        time: nowTimeStr(),
+        read: false,
+        targetTab,
+      };
+      setNotifications((prev) => [item, ...prev].slice(0, 20));
+      setSysToast({ title, body });
+    },
+    []
+  );
+
+  const setTabChaos = useCallback((next: ChaosState, scope?: 'all' | 'xuanke' | 'xuanke2') => {
+    setChaos(next);
+    if (next.type === 'none' || next.type === 'rate_limit') {
+      setChaosScope('all');
+    } else if (scope) {
+      setChaosScope(scope);
+    } else {
+      setChaosScope(activeTabRef.current === 'xuanke2' ? 'xuanke2' : 'xuanke');
+    }
+  }, []);
+
   const drawCrashOutcome = useCallback((): CrashOutcome => {
     if (crashDeckRef.current.length === 0) {
       crashDeckRef.current = buildCrashDeck(false);
     }
     return crashDeckRef.current.shift()!;
   }, []);
-
-  const setTabChaos = useCallback(
-    (next: ChaosState, scope?: 'all' | 'xuanke' | 'xuanke2') => {
-      setChaos(next);
-      if (next.type === 'none') {
-        setChaosScope('all');
-      } else if (next.type === 'rate_limit') {
-        setChaosScope('all');
-      } else if (scope) {
-        setChaosScope(scope);
-      } else {
-        setChaosScope(activeTabRef.current === 'xuanke2' ? 'xuanke2' : 'xuanke');
-      }
-    },
-    []
-  );
 
   const resetAct3State = useCallback(() => {
     crashReqGenRef.current += 1;
@@ -242,6 +269,59 @@ export default function App() {
     setCrashSeconds(0);
     setCrashNoticePublished(false);
   }, []);
+
+  // Auto-save progress to localStorage while inside an active phase
+  useEffect(() => {
+    if (phase === 'start') return;
+    if (phase === 'result') {
+      clearSession();
+      setSavedSession(null);
+      return;
+    }
+    const payload: SavedSessionState = {
+      version: 1,
+      savedAt: Date.now(),
+      mode,
+      lagLevel,
+      profile,
+      enableTutorial,
+      phase,
+      enrolledCounts,
+      hiddenFullSectionIds: Array.from(hiddenFullSections),
+      enrollments,
+      stats,
+      jwcActIndex,
+      adjustNoticePublished,
+      crashNoticePublished,
+      crashSeconds,
+      speedrunTimeLeft,
+    };
+    saveSession(payload);
+  }, [
+    phase,
+    mode,
+    lagLevel,
+    profile,
+    enableTutorial,
+    enrolledCounts,
+    hiddenFullSections,
+    enrollments,
+    stats,
+    jwcActIndex,
+    adjustNoticePublished,
+    crashNoticePublished,
+    crashSeconds,
+    speedrunTimeLeft,
+  ]);
+
+  // Reset JWC history when act index unlocks new notices
+  useEffect(() => {
+    const newest = JWC_NOTICES.find((n) => n.unlockedAtAct <= jwcActIndex);
+    if (newest) {
+      setJwcHistory([newest.id]);
+      setJwcIdx(0);
+    }
+  }, [jwcActIndex]);
 
   // Auto-dismiss transient inline toasts (keep freeze warning visible while frozen)
   useEffect(() => {
@@ -286,18 +366,36 @@ export default function App() {
     }, 550);
   }, []);
 
-  const startSimulation = useCallback(() => {
-    phaseGenRef.current += 1;
-    setProfile((prev) => ({
-      name: prev.name.trim() || '张三',
-      studentId: prev.studentId.trim() || '114514',
-    }));
+  const resetCommonUi = useCallback(() => {
     setActiveTab('xuanke');
     setHasSecondXuankeTab(false);
     setLoggedInTab('none');
     setKickedTabs({ xuanke: false, xuanke2: false });
     setDevToolsOpen(false);
-    setJwcOverride({ customTitle: '', customBody: '' });
+    setJwcOverride({ customTitle: '', customBody: '', customDate: '', customSigner: '' });
+    setCommunityHistory([null]);
+    setCommunityIdx(0);
+    setJwcHistory([null]);
+    setJwcIdx(0);
+    setToast(null);
+    setSysToast(null);
+    setTabChaos({ type: 'none' });
+    setLotteryModal(null);
+    setDropTargetId(null);
+    setShowTimetableModal(false);
+    setTransitionText(null);
+    clickTimesRef.current = [];
+  }, [setTabChaos]);
+
+  const startSimulation = useCallback(() => {
+    phaseGenRef.current += 1;
+    clearSession();
+    setSavedSession(null);
+    setProfile((prev) => ({
+      name: prev.name.trim() || '张三',
+      studentId: prev.studentId.trim() || '114514',
+    }));
+    resetCommonUi();
     setJwcActIndex(1);
     setJwcUnread(false);
     const initialCounts = createInitialCounts(mode);
@@ -307,16 +405,14 @@ export default function App() {
     setEnrollments([]);
     enrollmentsRef.current = [];
     setStats(createEmptyStats());
-    setToast(null);
-    setSysToast(null);
-    setTabChaos({ type: 'none' });
+    setNetworkLogs([]);
+    setConsoleLogs([]);
+    setNotifications([]);
     resetAct3State();
+    setFinalGrabSeconds(0);
     setAdjustNoticePublished(false);
-    setLotteryModal(null);
-    setDropTargetId(null);
-    setShowTimetableModal(false);
-    setTransitionText(null);
-    clickTimesRef.current = [];
+
+    logConsole('log', `已启动「${mode === 'story' ? '完整还原模式' : '纯抢选极限模式'}」，等待 jAccount 登录...`);
 
     if (mode === 'story') {
       setPhase('story_haixuan');
@@ -327,12 +423,51 @@ export default function App() {
       setSpeedrunTimeLeft(5);
       setTutorialStep(null);
     }
-  }, [mode, enableTutorial, resetAct3State]);
+  }, [mode, enableTutorial, resetAct3State, resetCommonUi, logConsole]);
+
+  const handleResumeSaved = useCallback(() => {
+    if (!savedSession) return;
+    phaseGenRef.current += 1;
+    resetCommonUi();
+    setMode(savedSession.mode);
+    setLagLevel(savedSession.lagLevel);
+    setProfile(savedSession.profile);
+    setEnableTutorial(savedSession.enableTutorial);
+    setEnrolledCounts(savedSession.enrolledCounts);
+    enrolledCountsRef.current = savedSession.enrolledCounts;
+    setHiddenFullSections(new Set(savedSession.hiddenFullSectionIds));
+    setEnrollments(savedSession.enrollments);
+    enrollmentsRef.current = savedSession.enrollments;
+    setStats(savedSession.stats);
+    setJwcActIndex(savedSession.jwcActIndex);
+    setAdjustNoticePublished(savedSession.adjustNoticePublished);
+    setCrashNoticePublished(savedSession.crashNoticePublished);
+    setCrashSeconds(savedSession.crashSeconds);
+    crashNoticeTargetSecRef.current = rollNoticeTargetSec();
+    setSpeedrunTimeLeft(savedSession.speedrunTimeLeft);
+    setPhase(savedSession.phase);
+    if (savedSession.phase === 'story_2045_crash') {
+      crashDeckRef.current = buildCrashDeck(true);
+    }
+    logConsole('log', `已恢复本地存档：${savedSession.phase}（需重新通过验证码登录）`);
+  }, [savedSession, resetCommonUi, logConsole]);
+
+  const handleClearSaved = useCallback(() => {
+    clearSession();
+    setSavedSession(null);
+  }, []);
 
   // Act 3 continuous real-time clock starting at 20:44:55
   useEffect(() => {
     if (phase !== 'story_2045_crash') return;
     const id = window.setInterval(() => setCrashSeconds((s) => s + 1), 1000);
+    return () => window.clearInterval(id);
+  }, [phase]);
+
+  // Act 7 continuous clock starting at 20:45:00
+  useEffect(() => {
+    if (phase !== 'story_final_grab') return;
+    const id = window.setInterval(() => setFinalGrabSeconds((s) => s + 1), 1000);
     return () => window.clearInterval(id);
   }, [phase]);
 
@@ -348,11 +483,13 @@ export default function App() {
     setCrashNoticePublished(true);
     setJwcActIndex(3);
     if (activeTabRef.current !== 'jwc') setJwcUnread(true);
-    setSysToast({
-      title: '海上浇透大学教务处',
-      body: '发布新通知：关于抢选暂停的紧急通知 — 点击查看',
-    });
-  }, [phase, crashSeconds, crashNoticePublished]);
+    pushSystemNotification(
+      '海上浇透大学教务处',
+      '发布新通知：关于抢选暂停的紧急通知 — 点击查看',
+      'jwc'
+    );
+    logConsole('warn', '[教务处] 已发布《关于抢选暂停的紧急通知》');
+  }, [phase, crashSeconds, crashNoticePublished, pushSystemNotification, logConsole]);
 
   // Speedrun timer
   useEffect(() => {
@@ -363,6 +500,7 @@ export default function App() {
       if (phase === 'speedrun_countdown') {
         setPhase('speedrun_live');
         setSpeedrunTimeLeft(90);
+        logConsole('log', '20:45:00 开闸！纯抢选正式开始');
       } else {
         setTabChaos({ type: 'none' });
         setGhostSectionId(null);
@@ -376,7 +514,7 @@ export default function App() {
       1000
     );
     return () => window.clearTimeout(id);
-  }, [phase, hasActiveSession, speedrunTimeLeft]);
+  }, [phase, hasActiveSession, speedrunTimeLeft, setTabChaos, logConsole]);
 
   // Bot activity
   useEffect(() => {
@@ -386,28 +524,31 @@ export default function App() {
     const isLive = phase === 'story_final_grab' || phase === 'speedrun_live';
     if (!isLottery && !isLive) return;
 
-    const id = window.setInterval(() => {
-      setEnrolledCounts((prev) => {
-        const next = { ...prev };
-        for (const s of ALL_SECTIONS) {
-          if (hiddenFullSections.has(s.id)) continue;
-          const cur = next[s.id] ?? s.initialEnrolled;
-          if (isLottery) {
-            const target = Math.round(s.capacity * s.botDemand);
-            if (cur < target && Math.random() < 0.45) {
-              next[s.id] = cur + Math.max(1, Math.round((target - cur) * 0.12));
-            }
-          } else {
-            if (cur < s.capacity && Math.random() < 0.24 + s.botSpeed * 0.22) {
-              next[s.id] = cur + 1;
-            } else if (cur >= s.capacity && Math.random() < 0.08 && s.review.rating >= 4.0) {
-              next[s.id] = s.capacity - 1;
+    const id = window.setInterval(
+      () => {
+        setEnrolledCounts((prev) => {
+          const next = { ...prev };
+          for (const s of ALL_SECTIONS) {
+            if (hiddenFullSections.has(s.id)) continue;
+            const cur = next[s.id] ?? s.initialEnrolled;
+            if (isLottery) {
+              const target = Math.round(s.capacity * s.botDemand);
+              if (cur < target && Math.random() < 0.45) {
+                next[s.id] = cur + Math.max(1, Math.round((target - cur) * 0.12));
+              }
+            } else {
+              if (cur < s.capacity && Math.random() < 0.24 + s.botSpeed * 0.22) {
+                next[s.id] = cur + 1;
+              } else if (cur >= s.capacity && Math.random() < 0.08 && s.review.rating >= 4.0) {
+                next[s.id] = s.capacity - 1;
+              }
             }
           }
-        }
-        return next;
-      });
-    }, isLive ? 1400 : 1800);
+          return next;
+        });
+      },
+      isLive ? 1400 : 1800
+    );
     return () => window.clearInterval(id);
   }, [phase, hasActiveSession, hiddenFullSections]);
 
@@ -415,7 +556,7 @@ export default function App() {
   useEffect(() => {
     if (chaos.type !== 'rate_limit') return;
     if (chaos.secondsLeft <= 0) {
-      setChaos({ type: 'none' });
+      setTabChaos({ type: 'none' });
       return;
     }
     const id = window.setTimeout(() => {
@@ -424,7 +565,7 @@ export default function App() {
       );
     }, 1000);
     return () => window.clearTimeout(id);
-  }, [chaos]);
+  }, [chaos, setTabChaos]);
 
   const checkRateLimit = () => {
     const now = Date.now();
@@ -433,12 +574,20 @@ export default function App() {
       clickTimesRef.current = [];
       setStats((s) => ({ ...s, rateLimitCount: s.rateLimitCount + 1 }));
       setTabChaos({ type: 'rate_limit', secondsLeft: 5 }, 'all');
+      logNetwork('POST', '/xsxk/zzxkyzb_xkBcZy.html', 429, 'Too Many Requests', 24);
+      logConsole('error', 'HTTP 429 Too Many Requests: 触发临时访问频率限制 (5s)');
       return true;
     }
     return false;
   };
 
-  const withRealisticAjax = (message: string, action: () => void, isLiveGrab = false) => {
+  const withRealisticAjax = (
+    message: string,
+    action: () => void,
+    isLiveGrab = false,
+    apiPath = '/xsxk/zzxkyzb_cxJxbWithKchZzxkYzb.html',
+    method: 'GET' | 'POST' = 'GET'
+  ) => {
     if (
       chaos.type === 'ajax_loading' ||
       chaos.type === 'browser_hang' ||
@@ -465,6 +614,7 @@ export default function App() {
 
     if (delay < 180 && failChance === 0) {
       setTabChaos({ type: 'none' });
+      logNetwork(method, apiPath, 200, 'OK', delay);
       action();
       return;
     }
@@ -478,21 +628,21 @@ export default function App() {
         const r = Math.random();
         if (r < 0.45) {
           setTabChaos({ type: 'none' });
+          logNetwork(method, apiPath, 504, 'Gateway Time-out', delay);
+          logConsole('error', `${method} ${apiPath} 504 (系统繁忙/超时)`);
           setToast({
             type: 'error',
             text: Math.random() < 0.5 ? '选课失败：系统繁忙，请稍后再试' : '选课失败：服务器响应超时 (504)',
           });
         } else if (r < 0.65) {
-          setTabChaos(
-            {
-              type: 'gateway_error',
-              status: Math.random() < 0.5 ? 502 : 504,
-              title: Math.random() < 0.5 ? 'Bad Gateway' : 'Gateway Time-out',
-              isStoryCrash: false,
-            },
-            scopeTab
-          );
+          const st = Math.random() < 0.5 ? 502 : 504;
+          const title = st === 502 ? 'Bad Gateway' : 'Gateway Time-out';
+          logNetwork(method, apiPath, st, title, delay);
+          logConsole('error', `${method} ${apiPath} ${st} ${title}`);
+          setTabChaos({ type: 'gateway_error', status: st, title, isStoryCrash: false }, scopeTab);
         } else if (r < 0.8) {
+          logNetwork(method, apiPath, 500, 'Internal Server Error', delay);
+          logConsole('error', 'HikariPool-1 - Connection is not available (500)');
           setTabChaos(
             {
               type: 'gateway_error',
@@ -504,17 +654,14 @@ export default function App() {
             scopeTab
           );
         } else {
-          setTabChaos(
-            {
-              type: 'chrome_error',
-              code: Math.random() < 0.65 ? 'ERR_EMPTY_RESPONSE' : 'ERR_CONNECTION_RESET',
-              isStoryCrash: false,
-            },
-            scopeTab
-          );
+          const code = Math.random() < 0.65 ? 'ERR_EMPTY_RESPONSE' : 'ERR_CONNECTION_RESET';
+          logNetwork(method, apiPath, 'failed', code, delay);
+          logConsole('error', `${method} ${apiPath} net::${code}`);
+          setTabChaos({ type: 'chrome_error', code, isStoryCrash: false }, scopeTab);
         }
         return;
       }
+      logNetwork(method, apiPath, 200, 'OK', delay);
       setTabChaos({ type: 'none' });
       action();
     }, delay);
@@ -558,6 +705,7 @@ export default function App() {
       if (crashNoticePublished && Math.random() < 0.5) {
         setTabChaos({ type: 'none' });
         setCrashPortalMode('not_open');
+        logNetwork('GET', '/xsxk/zzxkyzb_cxZzxkYzbIndex.html', 200, 'OK (closed)', delay);
         return;
       }
       const outcome = drawCrashOutcome();
@@ -566,13 +714,18 @@ export default function App() {
           setTabChaos({ type: 'none' });
           setCrashPortalMode('frozen_portal');
           setPortalFrozen(false);
+          logNetwork('GET', '/xsxk/zzxkyzb_cxZzxkYzbIndex.html', 200, 'OK (stalled)', delay);
+          logConsole('warn', '主线程响应缓慢：渲染课程列表耗时过长');
           break;
         case 'raw_html_broken':
           setTabChaos({ type: 'none' });
           setCrashPortalMode('raw_html_broken');
           setPortalFrozen(false);
+          logNetwork('GET', '/static/css/zfstyle.min.css', 504, 'Gateway Time-out', delay);
+          logConsole('error', 'Failed to load stylesheet zfstyle.min.css (504)');
           break;
         case 'white_screen': {
+          logNetwork('GET', '/xsxk/zzxkyzb_cxZzxkYzbIndex.html', 'failed', 'Pending...', delay);
           setTabChaos(
             {
               type: 'white_screen',
@@ -585,11 +738,15 @@ export default function App() {
           window.setTimeout(() => {
             if (phaseGenRef.current !== gen || crashReqGenRef.current !== reqGen) return;
             if (Math.random() < 0.5) {
+              logNetwork('GET', '/xsxk/zzxkyzb_cxZzxkYzbIndex.html', 'failed', 'ERR_TIMED_OUT', delay + extra);
+              logConsole('error', 'net::ERR_TIMED_OUT');
               setTabChaos(
                 { type: 'chrome_error', code: 'ERR_TIMED_OUT', isStoryCrash: true },
                 targetTab
               );
             } else {
+              logNetwork('GET', '/xsxk/zzxkyzb_cxZzxkYzbIndex.html', 504, 'Gateway Time-out', delay + extra);
+              logConsole('error', 'HTTP 504 Gateway Time-out');
               setTabChaos(
                 {
                   type: 'gateway_error',
@@ -604,16 +761,20 @@ export default function App() {
           break;
         }
         case 'blank_loading':
+          logNetwork('GET', '/xsxk/zzxkyzb_cxJxbWithKchZzxkYzb.html', 'failed', 'Pending', delay);
           setTabChaos({ type: 'none' });
           setCrashPortalMode('blank_loading');
           setPortalFrozen(false);
           break;
         case 'stale_empty':
+          logNetwork('GET', '/xsxk/zzxkyzb_cxJxbWithKchZzxkYzb.html', 200, 'OK (empty [])', delay);
           setTabChaos({ type: 'none' });
           setCrashPortalMode('stale_empty');
           setPortalFrozen(false);
           break;
         case 'session_dropped':
+          logNetwork('GET', '/xsxk/zzxkyzb_cxZzxkYzbIndex.html', 302, 'Found (?timeout=1)', delay);
+          logConsole('warn', 'JSESSIONID 失效，已重定向至登录页');
           setTabChaos({ type: 'none' });
           setCrashPortalMode('not_open');
           setLoggedInTab('none');
@@ -621,6 +782,8 @@ export default function App() {
           setKickedTabs((p) => ({ ...p, [targetTab]: false }));
           break;
         case 'gateway_500':
+          logNetwork('GET', '/xsxk/zzxkyzb_cxZzxkYzbIndex.html', 500, 'Internal Server Error', delay);
+          logConsole('error', 'SQLTransientConnectionException: HikariPool-1 timeout');
           setTabChaos(
             {
               type: 'gateway_error',
@@ -633,12 +796,16 @@ export default function App() {
           );
           break;
         case 'gateway_502':
+          logNetwork('GET', '/xsxk/zzxkyzb_cxZzxkYzbIndex.html', 502, 'Bad Gateway', delay);
+          logConsole('error', 'HTTP 502 Bad Gateway (nginx/1.24.0)');
           setTabChaos(
             { type: 'gateway_error', status: 502, title: 'Bad Gateway', isStoryCrash: true },
             targetTab
           );
           break;
         case 'gateway_504':
+          logNetwork('GET', '/xsxk/zzxkyzb_cxZzxkYzbIndex.html', 504, 'Gateway Time-out', delay);
+          logConsole('error', 'HTTP 504 Gateway Time-out (nginx/1.24.0)');
           setTabChaos(
             {
               type: 'gateway_error',
@@ -650,18 +817,24 @@ export default function App() {
           );
           break;
         case 'chrome_empty':
+          logNetwork('GET', '/xsxk/zzxkyzb_cxZzxkYzbIndex.html', 'failed', 'ERR_EMPTY_RESPONSE', delay);
+          logConsole('error', 'net::ERR_EMPTY_RESPONSE');
           setTabChaos(
             { type: 'chrome_error', code: 'ERR_EMPTY_RESPONSE', isStoryCrash: true },
             targetTab
           );
           break;
         case 'chrome_reset':
+          logNetwork('GET', '/xsxk/zzxkyzb_cxZzxkYzbIndex.html', 'failed', 'ERR_CONNECTION_RESET', delay);
+          logConsole('error', 'net::ERR_CONNECTION_RESET');
           setTabChaos(
             { type: 'chrome_error', code: 'ERR_CONNECTION_RESET', isStoryCrash: true },
             targetTab
           );
           break;
         case 'chrome_timeout':
+          logNetwork('GET', '/xsxk/zzxkyzb_cxZzxkYzbIndex.html', 'failed', 'ERR_TIMED_OUT', delay);
+          logConsole('error', 'net::ERR_TIMED_OUT');
           setTabChaos(
             { type: 'chrome_error', code: 'ERR_TIMED_OUT', isStoryCrash: true },
             targetTab
@@ -684,6 +857,7 @@ export default function App() {
       } else {
         setPortalFrozen(false);
         setStats((s) => ({ ...s, crashCount: s.crashCount + 1 }));
+        logConsole('error', 'Page crashed: net::ERR_TIMED_OUT');
         setTabChaos(
           { type: 'chrome_error', code: 'ERR_TIMED_OUT', isStoryCrash: true },
           targetTab
@@ -698,6 +872,7 @@ export default function App() {
     setPortalFrozen(false);
     setGhostSectionId(null);
     setStats((s) => ({ ...s, crashCount: s.crashCount + 1 }));
+    logConsole('warn', '用户已强制退出无响应网页');
     setTabChaos(
       { type: 'chrome_error', code: 'ERR_EMPTY_RESPONSE', isStoryCrash: true },
       targetTab
@@ -709,6 +884,7 @@ export default function App() {
     setTabChaos({ type: 'none' });
     setPortalFrozen(false);
     setGhostSectionId(null);
+    logConsole('log', '已停止页面加载');
   };
 
   const handleCrashPortalInteract = (
@@ -732,19 +908,19 @@ export default function App() {
     if (action === 'select') {
       const r = Math.random();
       if (r < 0.25) {
-        // 假死 + Chrome「页面无响应」弹窗
         setPortalFrozen(true);
         setStats((s) => ({ ...s, crashCount: s.crashCount + 1 }));
+        logConsole('warn', 'UI 线程已阻塞，等待浏览器弹出无响应提示...');
         window.setTimeout(() => {
           if (phaseGenRef.current !== gen || crashReqGenRef.current !== reqGen) return;
           setTabChaos({ type: 'unresponsive_dialog', isStoryCrash: true }, targetTab);
         }, 4200);
       } else if (r < 0.43) {
-        // 假装选上但随后事务回滚（幽灵选课）
         setTabChaos({ type: 'ajax_loading', message: '正在选课，请稍候...' }, targetTab);
         const delay = 5000 + Math.random() * 4500;
         window.setTimeout(() => {
           if (phaseGenRef.current !== gen || crashReqGenRef.current !== reqGen) return;
+          logNetwork('POST', '/xsxk/zzxkyzb_xkBcZy.html', 200, 'OK (uncommitted)', delay);
           setTabChaos({ type: 'none' });
           setGhostSectionId(sectionId ?? null);
           setToast({ type: 'success', text: '选课成功！' });
@@ -752,6 +928,7 @@ export default function App() {
             if (phaseGenRef.current !== gen || crashReqGenRef.current !== reqGen) return;
             setGhostSectionId(null);
             setStats((s) => ({ ...s, crashCount: s.crashCount + 1 }));
+            logConsole('error', '数据库事务回滚：选课记录未持久化！');
             setToast({
               type: 'error',
               text: '数据同步失败：服务器事务回滚，该课程未成功选入！',
@@ -759,21 +936,22 @@ export default function App() {
           }, 3800);
         }, delay);
       } else if (r < 0.65) {
-        // 超长超时
         setTabChaos({ type: 'ajax_loading', message: '正在选课，请稍候...' }, targetTab);
         const delay = 6000 + Math.random() * 6000;
         window.setTimeout(() => {
           if (phaseGenRef.current !== gen || crashReqGenRef.current !== reqGen) return;
+          logNetwork('POST', '/xsxk/zzxkyzb_xkBcZy.html', 504, 'Gateway Time-out', delay);
           setTabChaos({ type: 'none' });
           setStats((s) => ({ ...s, crashCount: s.crashCount + 1 }));
           setToast({ type: 'error', text: '选课失败：服务器响应超时 (504)' });
         }, delay);
       } else if (r < 0.83) {
-        // 点选课直接卡掉登录
         setTabChaos({ type: 'ajax_loading', message: '正在选课，请稍候...' }, targetTab);
         const delay = 5000 + Math.random() * 4500;
         window.setTimeout(() => {
           if (phaseGenRef.current !== gen || crashReqGenRef.current !== reqGen) return;
+          logNetwork('POST', '/xsxk/zzxkyzb_xkBcZy.html', 302, 'Found (?timeout=1)', delay);
+          logConsole('warn', '选课接口返回 302，会话已掉线');
           setTabChaos({ type: 'none' });
           setCrashPortalMode('not_open');
           setLoggedInTab('none');
@@ -782,7 +960,6 @@ export default function App() {
           setStats((s) => ({ ...s, crashCount: s.crashCount + 1 }));
         }, delay);
       } else {
-        // 崩成 Tomcat 500 / Nginx 504 / ERR_CONNECTION_RESET
         setTabChaos({ type: 'ajax_loading', message: '正在选课，请稍候...' }, targetTab);
         const delay = 5000 + Math.random() * 4500;
         window.setTimeout(() => {
@@ -790,6 +967,7 @@ export default function App() {
           setStats((s) => ({ ...s, crashCount: s.crashCount + 1 }));
           const cr = Math.random();
           if (cr < 0.34) {
+            logNetwork('POST', '/xsxk/zzxkyzb_xkBcZy.html', 500, 'Internal Server Error', delay);
             setTabChaos(
               {
                 type: 'gateway_error',
@@ -801,22 +979,15 @@ export default function App() {
               targetTab
             );
           } else if (cr < 0.67) {
+            logNetwork('POST', '/xsxk/zzxkyzb_xkBcZy.html', 504, 'Gateway Time-out', delay);
             setTabChaos(
-              {
-                type: 'gateway_error',
-                status: 504,
-                title: 'Gateway Time-out',
-                isStoryCrash: true,
-              },
+              { type: 'gateway_error', status: 504, title: 'Gateway Time-out', isStoryCrash: true },
               targetTab
             );
           } else {
+            logNetwork('POST', '/xsxk/zzxkyzb_xkBcZy.html', 'failed', 'ERR_CONNECTION_RESET', delay);
             setTabChaos(
-              {
-                type: 'chrome_error',
-                code: 'ERR_CONNECTION_RESET',
-                isStoryCrash: true,
-              },
+              { type: 'chrome_error', code: 'ERR_CONNECTION_RESET', isStoryCrash: true },
               targetTab
             );
           }
@@ -836,32 +1007,31 @@ export default function App() {
         }, 3800);
       } else {
         setTabChaos({ type: 'ajax_loading', message: '正在加载...' }, targetTab);
+        const delay = 5000 + Math.random() * 4000;
         window.setTimeout(() => {
           if (phaseGenRef.current !== gen || crashReqGenRef.current !== reqGen) return;
           setStats((s) => ({ ...s, crashCount: s.crashCount + 1 }));
+          logNetwork('GET', '/xsxk/zzxkyzb_cxZzxkYzbPartDisplay.html', 504, 'Gateway Time-out', delay);
           if (Math.random() < 0.3) {
             setTabChaos(
-              {
-                type: 'gateway_error',
-                status: 504,
-                title: 'Gateway Time-out',
-                isStoryCrash: true,
-              },
+              { type: 'gateway_error', status: 504, title: 'Gateway Time-out', isStoryCrash: true },
               targetTab
             );
           } else {
             setTabChaos({ type: 'none' });
             setToast({ type: 'error', text: '加载失败：请求超时 (504)' });
           }
-        }, 5000 + Math.random() * 4000);
+        }, delay);
       }
     } else {
       setTabChaos({ type: 'ajax_loading', message: '正在加载课程数据...' }, targetTab);
+      const delay = 4500 + Math.random() * 3500;
       window.setTimeout(() => {
         if (phaseGenRef.current !== gen || crashReqGenRef.current !== reqGen) return;
+        logNetwork('GET', '/xsxk/zzxkyzb_cxJxbWithKchZzxkYzb.html', 504, 'Gateway Time-out', delay);
         setTabChaos({ type: 'none' });
         setToast({ type: 'error', text: '接口超时，暂无数据返回' });
-      }, 4500 + Math.random() * 3500);
+      }, delay);
     }
   };
 
@@ -914,7 +1084,6 @@ export default function App() {
           setToast({ type: 'error', text: `该教学班人数已满（${cur}/${section.capacity}）！` });
           return;
         }
-        // Rare ghost enrollment rollback in live grab (Act 7 & speedrun)
         const ghostChance = !isLottery && lagLevel >= 1 ? (lagLevel === 1 ? 0.1 : 0.16) : 0;
         if (ghostChance > 0 && Math.random() < ghostChance) {
           const gen = phaseGenRef.current;
@@ -924,6 +1093,7 @@ export default function App() {
             if (phaseGenRef.current !== gen) return;
             setGhostSectionId((curId) => (curId === section.id ? null : curId));
             setStats((s) => ({ ...s, crashCount: s.crashCount + 1 }));
+            logConsole('error', `事务回滚：${course.name}（${section.teacher}）未成功入库`);
             setToast({
               type: 'error',
               text: '服务器事务回滚：刚才的选课请求未成功入库，请重试！',
@@ -948,17 +1118,21 @@ export default function App() {
         ];
         enrollmentsRef.current = nextEnrollments;
         setEnrollments(nextEnrollments);
+        logConsole('log', `${isLottery ? '已加入志愿' : '选课成功'}：${course.name}（${section.teacher}）`);
         setToast({
           type: 'success',
           text: isLottery ? '已选入志愿，等待筛选。' : '选课成功！',
         });
       },
-      !isLottery
+      !isLottery,
+      '/xsxk/zzxkyzb_xkBcZy.html',
+      'POST'
     );
   };
 
   const handleConfirmDrop = () => {
     if (!dropTargetId) return;
+    const info = findSection(dropTargetId);
     const nextEnrollments = enrollmentsRef.current.filter((e) => e.sectionId !== dropTargetId);
     const nextCounts = {
       ...enrolledCountsRef.current,
@@ -970,83 +1144,49 @@ export default function App() {
     setEnrolledCounts(nextCounts);
     setStats((s) => ({ ...s, droppedCount: s.droppedCount + 1 }));
     setDropTargetId(null);
+    logNetwork('POST', '/xsxk/zzxkyzb_tuikBcZzxkYzb.html', 200, 'OK', 160);
+    if (info) {
+      logConsole('log', `退选成功：${info.course.name}（${info.section.teacher}）`);
+    }
     setToast({ type: 'info', text: '退选成功。' });
   };
 
-  const runLottery = (
+  const triggerLottery = (
     title: string,
     nextPhase: RoundPhase,
     nextLabel: string,
     nextTransition: string,
     hideFullAfter: boolean
   ) => {
-    const currentEnrollments = enrollmentsRef.current;
-    const before = [...currentEnrollments];
-    const after: Enrollment[] = [];
-    const won: string[] = [];
-    const lost: string[] = [];
-    const newHidden = new Set(hiddenFullSections);
-    const updatedCounts = { ...enrolledCountsRef.current };
-
-    for (const e of currentEnrollments) {
-      if (e.status === 'enrolled') {
-        after.push(e);
-        continue;
-      }
-      const f = findSection(e.sectionId);
-      if (!f) continue;
-      const cur = updatedCounts[e.sectionId] ?? f.section.initialEnrolled;
-      const prob = cur <= f.section.capacity ? 1 : f.section.capacity / cur;
-      if (Math.random() <= prob) {
-        after.push({ ...e, status: 'enrolled' });
-        won.push(`${f.course.name}（${f.section.teacher}）`);
-      } else {
-        lost.push(`${f.course.name}（${f.section.teacher}）`);
-      }
-    }
-
-    if (hideFullAfter) {
-      for (const s of ALL_SECTIONS) {
-        if ((updatedCounts[s.id] ?? s.initialEnrolled) >= s.capacity) newHidden.add(s.id);
-      }
-      let keptGenEd = 0;
-      for (const c of COURSES) {
-        if (c.category === 'gened') {
-          if (keptGenEd >= 2) continue;
-          if (after.some((e) => e.courseId === c.id)) continue;
-          const openSec = c.sections[0];
-          if (openSec) {
-            newHidden.delete(openSec.id);
-            if ((updatedCounts[openSec.id] ?? 0) >= openSec.capacity) {
-              updatedCounts[openSec.id] = Math.max(0, openSec.capacity - 6);
-            }
-            keptGenEd += 1;
-          }
-          continue;
-        }
-        if (c.category !== 'major' && c.category !== 'pe') continue;
-        if (after.some((e) => e.courseId === c.id)) continue;
-        const lowest = [...c.sections].sort((a, b) => a.review.rating - b.review.rating)[0];
-        if (lowest) {
-          newHidden.delete(lowest.id);
-          if ((updatedCounts[lowest.id] ?? 0) >= lowest.capacity) {
-            updatedCounts[lowest.id] = Math.max(0, lowest.capacity - 8);
-          }
-        }
-      }
-    }
-
-    enrollmentsRef.current = after;
-    enrolledCountsRef.current = updatedCounts;
-    setEnrollments(after);
-    setEnrolledCounts(updatedCounts);
-    setHiddenFullSections(newHidden);
+    const result = runLotteryRound({
+      enrollments: enrollmentsRef.current,
+      enrolledCounts: enrolledCountsRef.current,
+      hiddenFullSections,
+      courses: COURSES,
+      allSections: ALL_SECTIONS,
+      hideFullAfter,
+    });
+    enrollmentsRef.current = result.after;
+    enrolledCountsRef.current = result.updatedCounts;
+    setEnrollments(result.after);
+    setEnrolledCounts(result.updatedCounts);
+    setHiddenFullSections(result.newHidden);
     setStats((s) => ({
       ...s,
-      lotteryWon: s.lotteryWon + won.length,
-      lotteryLost: s.lotteryLost + lost.length,
+      lotteryWon: s.lotteryWon + result.won.length,
+      lotteryLost: s.lotteryLost + result.lost.length,
     }));
-    setLotteryModal({ title, before, after, won, lost, nextPhase, nextLabel, nextTransition });
+    logConsole('log', `${title}：中签 ${result.won.length} 门，未中 ${result.lost.length} 门`);
+    setLotteryModal({
+      title,
+      before: result.before,
+      after: result.after,
+      won: result.won,
+      lost: result.lost,
+      nextPhase,
+      nextLabel,
+      nextTransition,
+    });
   };
 
   const handleTaskbarAction = () => {
@@ -1059,7 +1199,7 @@ export default function App() {
     setGhostSectionId(null);
     if (phase === 'story_haixuan') {
       phaseGenRef.current += 1;
-      runLottery(
+      triggerLottery(
         '海选筛选结果',
         'story_2045_crash',
         '前往 12月28日 20:44 抢选',
@@ -1071,19 +1211,27 @@ export default function App() {
         resetAct3State();
         setTabChaos({ type: 'none' });
         setPhase('story_repair_window');
-        const nextTab = loggedInTabRef.current === 'xuanke2' && hasSecondXuankeTab ? 'xuanke2' : 'xuanke';
+        const nextTab =
+          loggedInTabRef.current === 'xuanke2' && hasSecondXuankeTab ? 'xuanke2' : 'xuanke';
         if (loggedInTabRef.current === 'none') {
           setLoggedInTab('xuanke');
         }
         setActiveTab(nextTab);
+        logConsole('log', '进入 12/29 15:50 修复窗口期（主修课暂不可见，仅只读）');
       });
     } else if (phase === 'story_repair_window') {
       if (!adjustNoticePublished) {
         flashTransition('2026年12月29日  16:10', () => {
           setAdjustNoticePublished(true);
           setJwcActIndex(4);
-          setJwcUnread(true);
+          setJwcUnread(false);
           setActiveTab('jwc');
+          pushSystemNotification(
+            '海上浇透大学教务处',
+            '发布新通知：关于调整2026-2027学年春季学期选课安排的通知',
+            'jwc'
+          );
+          logConsole('warn', '[教务处] 已发布《关于调整选课安排的通知》');
         });
       } else {
         flashTransition('2026年12月29日  18:00', () => {
@@ -1091,11 +1239,12 @@ export default function App() {
           setActiveTab(
             loggedInTabRef.current === 'xuanke2' && hasSecondXuankeTab ? 'xuanke2' : 'xuanke'
           );
+          logConsole('log', '进入 12/29 18:00 第一次海选');
         });
       }
     } else if (phase === 'story_re_haixuan_1') {
       phaseGenRef.current += 1;
-      runLottery(
+      triggerLottery(
         '第一次海选筛选结果',
         'story_re_haixuan_2',
         '进入 12月30日 18:00 第二次海选',
@@ -1104,7 +1253,7 @@ export default function App() {
       );
     } else if (phase === 'story_re_haixuan_2') {
       phaseGenRef.current += 1;
-      runLottery(
+      triggerLottery(
         '第二次海选筛选结果',
         'story_final_grab',
         '进入 12月31日 20:45 抢选后半阶段',
@@ -1120,7 +1269,8 @@ export default function App() {
 
   const handleBrowserReload = () => {
     if (activeTab === 'jwc') {
-      setJwcOverride({ customTitle: '', customBody: '' });
+      setJwcOverride({ customTitle: '', customBody: '', customDate: '', customSigner: '' });
+      logNetwork('GET', '/content.jsp?wbnewsid=138561', 200, 'OK', 95);
       return;
     }
     if (activeTab !== 'xuanke' && activeTab !== 'xuanke2') return;
@@ -1136,6 +1286,7 @@ export default function App() {
         window.setTimeout(() => {
           if (phaseGenRef.current !== gen || crashReqGenRef.current !== reqGen) return;
           setTabChaos({ type: 'none' });
+          logNetwork('GET', '/xsxk/zzxkyzb_cxZzxkYzbIndex.html', 200, 'OK (not open)', 250);
           if (isTabLoggedIn) {
             setToast({ type: 'error', text: '当前不属于选课阶段' });
           }
@@ -1150,17 +1301,20 @@ export default function App() {
           { type: 'browser_hang', statusText: '正在等待 jaccount.sjtu.edu.cn 的响应...' },
           targetTab
         );
+        const delay = 4500 + Math.random() * 5500;
         window.setTimeout(() => {
           if (phaseGenRef.current !== gen || crashReqGenRef.current !== reqGen) return;
           if (Math.random() < 0.45) {
             setStats((s) => ({ ...s, crashCount: s.crashCount + 1 }));
             const er = Math.random();
             if (er < 0.34) {
+              logNetwork('GET', '/xtgl/login_slogin.html', 502, 'Bad Gateway', delay);
               setTabChaos(
                 { type: 'gateway_error', status: 502, title: 'Bad Gateway', isStoryCrash: true },
                 targetTab
               );
             } else if (er < 0.67) {
+              logNetwork('GET', '/xtgl/login_slogin.html', 500, 'Internal Server Error', delay);
               setTabChaos(
                 {
                   type: 'gateway_error',
@@ -1172,22 +1326,26 @@ export default function App() {
                 targetTab
               );
             } else {
+              logNetwork('GET', '/xtgl/login_slogin.html', 'failed', 'ERR_TIMED_OUT', delay);
               setTabChaos(
                 { type: 'chrome_error', code: 'ERR_TIMED_OUT', isStoryCrash: true },
                 targetTab
               );
             }
           } else {
+            logNetwork('GET', '/xtgl/login_slogin.html', 200, 'OK', delay);
             setTabChaos({ type: 'none' });
           }
-        }, 4500 + Math.random() * 5500);
+        }, delay);
       }
       return;
     }
     withRealisticAjax(
       '正在加载数据...',
       () => setToast(null),
-      phase === 'story_final_grab' || phase === 'speedrun_live'
+      phase === 'story_final_grab' || phase === 'speedrun_live',
+      '/xsxk/zzxkyzb_cxZzxkYzbIndex.html',
+      'GET'
     );
   };
   handleBrowserReloadRef.current = handleBrowserReload;
@@ -1209,15 +1367,18 @@ export default function App() {
         { type: 'browser_hang', statusText: '正在等待 jaccount.sjtu.edu.cn 的响应...' },
         target
       );
+      const delay = 5000 + Math.random() * 6000;
       window.setTimeout(() => {
         if (phaseGenRef.current !== gen || crashReqGenRef.current !== reqGen) return;
         if (Math.random() < 0.5) {
           setStats((s) => ({ ...s, crashCount: s.crashCount + 1 }));
           const failRoll = Math.random();
           if (failRoll < 0.4) {
+            logNetwork('POST', '/jaccount/ulogin', 504, 'Auth Timeout', delay);
             setTabChaos({ type: 'none' });
             setLoginError('统一身份认证响应超时，请重试。');
           } else if (failRoll < 0.6) {
+            logNetwork('POST', '/jaccount/ulogin', 500, 'Internal Server Error', delay);
             setTabChaos(
               {
                 type: 'gateway_error',
@@ -1229,11 +1390,13 @@ export default function App() {
               target
             );
           } else if (failRoll < 0.8) {
+            logNetwork('POST', '/jaccount/ulogin', 502, 'Bad Gateway', delay);
             setTabChaos(
               { type: 'gateway_error', status: 502, title: 'Bad Gateway', isStoryCrash: true },
               target
             );
           } else {
+            logNetwork('POST', '/jaccount/ulogin', 'failed', 'ERR_CONNECTION_RESET', delay);
             setTabChaos(
               { type: 'chrome_error', code: 'ERR_CONNECTION_RESET', isStoryCrash: true },
               target
@@ -1251,17 +1414,19 @@ export default function App() {
         setLoggedInTab(target);
         setTabChaos({ type: 'none' });
         setPortalFrozen(false);
+        logNetwork('POST', '/jaccount/ulogin', 200, 'OK', delay);
         const modeRoll = Math.random();
         setCrashPortalMode(
           modeRoll < 0.45 ? 'frozen_portal' : modeRoll < 0.75 ? 'raw_html_broken' : 'blank_loading'
         );
-      }, 5000 + Math.random() * 6000);
+      }, delay);
       return;
     }
 
     if (loggedInTab === other) {
       setKickedTabs((prev) => ({ ...prev, [target]: false, [other]: true }));
       setStats((s) => ({ ...s, kickoutCount: s.kickoutCount + 1 }));
+      logConsole('warn', `检测到多端登录，已踢出 ${other}`);
     } else {
       setKickedTabs((prev) => ({ ...prev, [target]: false }));
     }
@@ -1269,22 +1434,58 @@ export default function App() {
     setLoginError(null);
     setLoggedInTab(target);
     setTabChaos({ type: 'none' });
+    logNetwork('POST', '/jaccount/ulogin', 200, 'OK', 180);
+    logConsole('log', `jAccount 登录成功（标签：${target}，学号：${profile.studentId}）`);
+  };
+
+  // Community / JWC history helpers
+  const currentCommunitySectionId = communityHistory[communityIdx] ?? null;
+  const navigateCommunity = (sectionId: string | null) => {
+    if (sectionId === currentCommunitySectionId) return;
+    setCommunityHistory((prev) => [...prev.slice(0, communityIdx + 1), sectionId]);
+    setCommunityIdx((i) => i + 1);
+  };
+
+  const currentJwcNoticeId = jwcHistory[jwcIdx] ?? null;
+  const navigateJwc = (noticeId: string) => {
+    if (noticeId === currentJwcNoticeId) return;
+    setJwcHistory((prev) => [...prev.slice(0, jwcIdx + 1), noticeId]);
+    setJwcIdx((i) => i + 1);
+  };
+
+  const canGoBack =
+    activeTab === 'community'
+      ? communityIdx > 0
+      : activeTab === 'jwc'
+      ? jwcIdx > 0
+      : false;
+
+  const canGoForward =
+    activeTab === 'community'
+      ? communityIdx < communityHistory.length - 1
+      : activeTab === 'jwc'
+      ? jwcIdx < jwcHistory.length - 1
+      : false;
+
+  const handleBack = () => {
+    if (activeTab === 'community' && communityIdx > 0) setCommunityIdx((i) => i - 1);
+    else if (activeTab === 'jwc' && jwcIdx > 0) setJwcIdx((i) => i - 1);
+  };
+
+  const handleForward = () => {
+    if (activeTab === 'community' && communityIdx < communityHistory.length - 1) {
+      setCommunityIdx((i) => i + 1);
+    } else if (activeTab === 'jwc' && jwcIdx < jwcHistory.length - 1) {
+      setJwcIdx((i) => i + 1);
+    }
   };
 
   const getClock = () => {
     switch (phase) {
       case 'story_haixuan':
         return { date: '2026/12/16', time: '13:20' };
-      case 'story_2045_crash': {
-        const totalSec = (20 * 3600 + 44 * 60 + 55 + crashSeconds) % 86400;
-        const hh = String(Math.floor(totalSec / 3600)).padStart(2, '0');
-        const mm = String(Math.floor((totalSec % 3600) / 60)).padStart(2, '0');
-        const ss = String(totalSec % 60).padStart(2, '0');
-        return {
-          date: '2026/12/28',
-          time: `${hh}:${mm}:${ss}`,
-        };
-      }
+      case 'story_2045_crash':
+        return { date: '2026/12/28', time: formatClockSec(20 * 3600 + 44 * 60 + 55, crashSeconds) };
       case 'story_repair_window':
         return { date: '2026/12/29', time: adjustNoticePublished ? '16:10' : '15:50' };
       case 'story_re_haixuan_1':
@@ -1292,9 +1493,12 @@ export default function App() {
       case 'story_re_haixuan_2':
         return { date: '2026/12/30', time: '18:12' };
       case 'story_final_grab':
-        return { date: '2026/12/31', time: '20:45' };
+        return { date: '2026/12/31', time: formatClockSec(20 * 3600 + 45 * 60, finalGrabSeconds) };
       case 'speedrun_countdown':
-        return { date: '2026/12/28', time: `20:44:${String(60 - (speedrunTimeLeft ?? 5)).padStart(2, '0')}` };
+        return {
+          date: '2026/12/28',
+          time: `20:44:${String(60 - (speedrunTimeLeft ?? 5)).padStart(2, '0')}`,
+        };
       default:
         return { date: '2026/12/28', time: '20:45' };
     }
@@ -1308,10 +1512,6 @@ export default function App() {
     switch (phase) {
       case 'story_haixuan':
         return { label: '快进到 12/24 海选放榜 ▶' };
-      case 'story_2045_crash':
-        return crashNoticePublished
-          ? { label: '快进到 12/29 15:50 修复窗口期 ▶' }
-          : {};
       case 'story_repair_window':
         return adjustNoticePublished
           ? { label: '快进到 12/29 18:00 第一次海选 ▶' }
@@ -1339,6 +1539,9 @@ export default function App() {
         onProfileChange={setProfile}
         enableTutorial={enableTutorial}
         onToggleTutorial={setEnableTutorial}
+        savedSession={savedSession}
+        onResumeSaved={handleResumeSaved}
+        onClearSaved={handleClearSaved}
         onStart={startSimulation}
       />
     );
@@ -1354,12 +1557,7 @@ export default function App() {
         onRestart={(m) => {
           phaseGenRef.current += 1;
           resetAct3State();
-          setTabChaos({ type: 'none' });
-          setToast(null);
-          setSysToast(null);
-          setLotteryModal(null);
-          setDropTargetId(null);
-          setShowTimetableModal(false);
+          resetCommonUi();
           setMode(m);
           setPhase('start');
         }}
@@ -1371,9 +1569,13 @@ export default function App() {
   const tbAction = getTaskbarAction();
   const currentUrl =
     activeTab === 'community'
-      ? URL_MAP.community
+      ? currentCommunitySectionId
+        ? `${URL_MAP.community}course/${currentCommunitySectionId}`
+        : URL_MAP.community
       : activeTab === 'jwc'
-      ? URL_MAP.jwc
+      ? currentJwcNoticeId
+        ? `https://www.jwc.sjtu.edu.cn/content.jsp?id=${currentJwcNoticeId}`
+        : URL_MAP.jwc
       : activeTab === 'xuanke2'
       ? loggedInTab !== 'xuanke2'
         ? kickedTabs.xuanke2
@@ -1394,8 +1596,7 @@ export default function App() {
     chaos.type !== 'none' && (chaosScope === 'all' || chaosScope === activeTab);
 
   const isCurrentTabHanging =
-    (chaos.type === 'browser_hang' ||
-      (chaos.type === 'white_screen' && !!chaos.statusText)) &&
+    (chaos.type === 'browser_hang' || (chaos.type === 'white_screen' && !!chaos.statusText)) &&
     chaosScope === activeTab;
 
   const isCurrentTabXuanke = activeTab === 'xuanke' || activeTab === 'xuanke2';
@@ -1414,9 +1615,6 @@ export default function App() {
     }
     return loggedInTab !== tabKey ? '海上浇透大学教学信息服务网' : '自主选课';
   };
-
-  const xuankeTitle = getTabTitle('xuanke');
-  const xuanke2Title = getTabTitle('xuanke2');
 
   const isBusy =
     chaos.type === 'ajax_loading' ||
@@ -1452,7 +1650,7 @@ export default function App() {
           onOpenTimetableModal={() => setShowTimetableModal(true)}
           onLazyExpand={(cb) => {
             if (lagLevel >= 1) {
-              withRealisticAjax('正在加载...', cb, false);
+              withRealisticAjax('正在加载...', cb, false, '/xsxk/zzxkyzb_cxJxbWithKchZzxkYzb.html', 'GET');
             } else {
               cb();
             }
@@ -1469,13 +1667,17 @@ export default function App() {
       <BrowserChrome
         activeTab={activeTab}
         hasSecondXuankeTab={hasSecondXuankeTab}
-        xuankeTabTitle={xuankeTitle}
-        xuanke2TabTitle={xuanke2Title}
+        xuankeTabTitle={getTabTitle('xuanke')}
+        xuanke2TabTitle={getTabTitle('xuanke2')}
         jwcUnread={jwcUnread}
         url={currentUrl}
         isLoading={isCurrentTabHanging}
         devToolsOpen={devToolsOpen}
         highlightReload={shouldHighlightReload}
+        canGoBack={canGoBack}
+        canGoForward={canGoForward}
+        onBack={handleBack}
+        onForward={handleForward}
         onSelectTab={(t) => {
           setActiveTab(t);
           if (t === 'jwc') setJwcUnread(false);
@@ -1488,6 +1690,7 @@ export default function App() {
             setLoggedInTab('xuanke2');
             setKickedTabs({ xuanke: true, xuanke2: false });
             setStats((s) => ({ ...s, kickoutCount: s.kickoutCount + 1 }));
+            logConsole('warn', '新开选课标签页已触发 kickout=1 互踢下线');
           }
         }}
         onCloseSecondXuankeTab={() => {
@@ -1522,6 +1725,8 @@ export default function App() {
         devTools={
           <DevToolsPanel
             override={jwcOverride}
+            consoleLogs={consoleLogs}
+            networkLogs={networkLogs}
             onChange={(next) => {
               setJwcOverride(next);
               if (activeTab !== 'jwc') {
@@ -1529,20 +1734,27 @@ export default function App() {
                 setJwcUnread(false);
               }
             }}
+            onClearConsole={() => setConsoleLogs([])}
+            onClearNetwork={() => setNetworkLogs([])}
             onClose={() => setDevToolsOpen(false)}
           />
         }
       >
         {activeTab === 'xuanke' && renderXuankeTab('xuanke')}
-
         {activeTab === 'xuanke2' && renderXuankeTab('xuanke2')}
-
-        {activeTab === 'community' && <CommunityTab courses={COURSES} />}
-
+        {activeTab === 'community' && (
+          <CommunityTab
+            courses={COURSES}
+            selectedSectionId={currentCommunitySectionId}
+            onSelectSection={navigateCommunity}
+          />
+        )}
         {activeTab === 'jwc' && (
           <JwcTab
             actIndex={jwcActIndex}
             override={jwcOverride}
+            selectedNoticeId={currentJwcNoticeId}
+            onSelectNotice={navigateJwc}
             onNoticeViewed={() => setJwcUnread(false)}
           />
         )}
@@ -1553,17 +1765,26 @@ export default function App() {
         clockTime={clock.time}
         actionLabel={tbAction.label}
         actionDisabled={tbAction.disabled}
+        notifications={notifications}
+        onNotificationClick={(target) => {
+          setSysToast(null);
+          setTabChaos({ type: 'none' });
+          if (target) {
+            setActiveTab(target);
+            if (target === 'jwc') setJwcUnread(false);
+          }
+          setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+        }}
+        onMarkAllRead={() =>
+          setNotifications((prev) => prev.map((n) => ({ ...n, read: true })))
+        }
         onAction={handleTaskbarAction}
         onOpenTutorial={mode === 'story' ? () => setTutorialStep(0) : undefined}
         onBackToStart={() => {
           phaseGenRef.current += 1;
           resetAct3State();
-          setTabChaos({ type: 'none' });
-          setToast(null);
-          setSysToast(null);
-          setLotteryModal(null);
-          setDropTargetId(null);
-          setShowTimetableModal(false);
+          resetCommonUi();
+          setSavedSession(loadSession());
           setPhase('start');
         }}
         speedrunSecondsLeft={
@@ -1581,6 +1802,7 @@ export default function App() {
             setTabChaos({ type: 'none' });
             setActiveTab('jwc');
             setJwcUnread(false);
+            setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
           }}
           onKeyDown={(e) => {
             if (e.key === 'Enter' || e.key === ' ') {
@@ -1588,6 +1810,7 @@ export default function App() {
               setTabChaos({ type: 'none' });
               setActiveTab('jwc');
               setJwcUnread(false);
+              setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
             }
           }}
         >
@@ -1643,6 +1866,10 @@ export default function App() {
               if (nextPhase === 'story_2045_crash') {
                 resetAct3State();
                 crashDeckRef.current = buildCrashDeck(true);
+                logConsole('warn', '已进入 12/28 20:44:55 抢选阶段');
+              } else if (nextPhase === 'story_final_grab') {
+                setFinalGrabSeconds(0);
+                logConsole('log', '已进入 12/31 20:45:00 跨年夜抢选后半阶段');
               }
             };
             if (nextTransition) flashTransition(nextTransition, apply);

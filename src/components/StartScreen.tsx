@@ -1,5 +1,16 @@
 import React from 'react';
-import { GameMode, LagLevel, StudentProfile } from '../types';
+import { GameMode, LagLevel, SavedSessionState, StudentProfile } from '../types';
+
+const PHASE_LABELS: Record<string, string> = {
+  story_haixuan: '12/16 海选',
+  story_2045_crash: '12/28 20:45 抢选崩溃',
+  story_repair_window: '12/29 15:50 修复窗口期',
+  story_re_haixuan_1: '12/29 第一次海选',
+  story_re_haixuan_2: '12/30 第二次海选',
+  story_final_grab: '12/31 抢选后半阶段',
+  speedrun_countdown: '纯抢选倒计时',
+  speedrun_live: '纯抢选进行中',
+};
 
 interface StartScreenProps {
   mode: GameMode;
@@ -10,6 +21,9 @@ interface StartScreenProps {
   onProfileChange: (p: StudentProfile) => void;
   enableTutorial: boolean;
   onToggleTutorial: (v: boolean) => void;
+  savedSession?: SavedSessionState | null;
+  onResumeSaved?: () => void;
+  onClearSaved?: () => void;
   onStart: () => void;
 }
 
@@ -22,6 +36,9 @@ export const StartScreen: React.FC<StartScreenProps> = ({
   onProfileChange,
   enableTutorial,
   onToggleTutorial,
+  savedSession = null,
+  onResumeSaved,
+  onClearSaved,
   onStart,
 }) => {
   return (
@@ -36,6 +53,27 @@ export const StartScreen: React.FC<StartScreenProps> = ({
         </div>
 
         <div className="start-body">
+          {savedSession && onResumeSaved && onClearSaved && (
+            <div className="start-resume-bar">
+              <div>
+                <strong>检测到未完成进度：</strong>
+                <span>
+                  {PHASE_LABELS[savedSession.phase] ?? savedSession.phase} · 已选{' '}
+                  {savedSession.enrollments.length} 门 · {savedSession.profile.name}（
+                  {savedSession.profile.studentId}）
+                </span>
+              </div>
+              <div className="start-resume-actions">
+                <button type="button" className="btn-zf-query" onClick={onResumeSaved}>
+                  继续上次进度
+                </button>
+                <button type="button" className="btn-zf-reset" onClick={onClearSaved}>
+                  清除存档
+                </button>
+              </div>
+            </div>
+          )}
+
           <div className="start-field">
             <label>选择模式</label>
             <div className="start-modes">
