@@ -27,6 +27,7 @@ export const SelectedDrawer: React.FC<SelectedDrawerProps> = ({
     .filter((x): x is NonNullable<typeof x> => x !== null);
 
   const totalCredits = items.reduce((sum, x) => sum + x.course.credits, 0);
+  const pendingCount = items.filter((x) => x.enrollment.status === 'pending').length;
 
   return (
     <div className={`zf-float-drawer ${open ? 'open' : ''}`}>
@@ -44,6 +45,11 @@ export const SelectedDrawer: React.FC<SelectedDrawerProps> = ({
           <div className="zf-drawer-hdr">
             <span>
               已选学分：<strong>{totalCredits.toFixed(1)}</strong>
+              {pendingCount > 0 && (
+                <span style={{ color: '#8a6d3b', marginLeft: 6, fontSize: 11.5 }}>
+                  （含 {pendingCount} 门待筛选）
+                </span>
+              )}
             </span>
             <button type="button" className="zf-op-btn pick" onClick={onOpenTimetableModal}>
               查看课表
