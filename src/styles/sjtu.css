@@ -3496,7 +3496,7 @@ select {
 /* ================= Chat Group Window (浇大选课交流群) ================= */
 .chat-win {
   width: 360px;
-  height: 424px;
+  height: 404px;
   background: #f5f5f5;
   border: 1px solid #d1d5db;
 }
@@ -3677,7 +3677,7 @@ select {
 /* ================= Notepad Window (选课计划.txt) ================= */
 .notepad-win {
   width: 360px;
-  height: 300px;
+  height: 268px;
   background: #fff;
   border: 1px solid #b4bcc4;
 }

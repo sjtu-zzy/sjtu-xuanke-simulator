@@ -36,13 +36,13 @@ export const ChatGroupWindow: React.FC<ChatGroupWindowProps> = ({
   const initialPos = useMemo(
     () => ({
       x: Math.max(16, (typeof window !== 'undefined' ? window.innerWidth : 1280) - 376),
-      y: Math.max(48, (typeof window !== 'undefined' ? window.innerHeight : 800) - 468),
+      y: Math.max(48, (typeof window !== 'undefined' ? window.innerHeight : 800) - 448),
     }),
     []
   );
   const { pos, isDragging, handleMouseDown } = useDraggableWindow(initialPos, {
     width: 360,
-    height: 424,
+    height: 404,
   });
 
   const sectionMap = useMemo(() => {

@@ -35,7 +35,7 @@ export const NotepadWindow: React.FC<NotepadWindowProps> = ({
   );
   const { pos, isDragging, handleMouseDown } = useDraggableWindow(initialPos, {
     width: 360,
-    height: 300,
+    height: 268,
   });
 
   return (
