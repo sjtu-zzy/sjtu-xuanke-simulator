@@ -77,9 +77,9 @@ select {
 }
 
 .start-body {
-  padding: 22px 24px;
+  padding: 16px 22px;
   display: grid;
-  gap: 16px;
+  gap: 12px;
 }
 
 .start-field {
@@ -439,6 +439,11 @@ select {
   background: #f5f5f5;
 }
 
+.browser-viewport.is-obscured {
+  pointer-events: none;
+  user-select: none;
+}
+
 /* Mock Chrome DevTools */
 .devtools-drawer {
   height: 185px;
@@ -559,6 +564,16 @@ select {
   display: flex;
   align-items: center;
   gap: 10px;
+}
+
+.taskbar-left {
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.taskbar-left::-webkit-scrollbar {
+  display: none;
 }
 
 .win-logo {
@@ -3052,6 +3067,15 @@ select {
   font-size: 12.5px;
   user-select: none;
   flex-shrink: 0;
+  cursor: grab;
+}
+
+.win-float-window.dragging {
+  user-select: none;
+}
+
+.win-float-window.dragging .win-float-titlebar {
+  cursor: grabbing;
 }
 
 .win-float-title {
@@ -3101,8 +3125,6 @@ select {
 
 /* ================= Script Terminal Window (grab_course.py) ================= */
 .script-term-win {
-  left: 16px;
-  bottom: 44px;
   width: 760px;
   height: 480px;
   background: #0f172a;
@@ -3473,8 +3495,6 @@ select {
 
 /* ================= Chat Group Window (浇大选课交流群) ================= */
 .chat-win {
-  right: 16px;
-  bottom: 44px;
   width: 360px;
   height: 424px;
   background: #f5f5f5;
@@ -3656,10 +3676,8 @@ select {
 
 /* ================= Notepad Window (选课计划.txt) ================= */
 .notepad-win {
-  right: 16px;
-  top: 72px;
   width: 360px;
-  height: 248px;
+  height: 300px;
   background: #fff;
   border: 1px solid #b4bcc4;
 }
@@ -3878,4 +3896,123 @@ select {
   background: #fef2f2;
   color: #991b1b;
   border-bottom-color: #fecaca;
+}
+
+.script-target-hdr {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.script-target-actions {
+  display: flex;
+  gap: 4px;
+}
+
+.script-target-search {
+  width: 100%;
+  border: 1px solid #334155;
+  background: #0b1120;
+  color: #e2e8f0;
+  border-radius: 4px;
+  padding: 5px 8px;
+  font-size: 11.5px;
+  outline: none;
+}
+
+.script-target-search:focus {
+  border-color: #38bdf8;
+}
+
+.script-target-course {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.script-enrolled-tag {
+  font-size: 10px;
+  background: rgba(34, 197, 94, 0.18);
+  color: #4ade80;
+  border: 1px solid rgba(34, 197, 94, 0.35);
+  border-radius: 99px;
+  padding: 0 5px;
+  font-weight: 600;
+}
+
+.script-auth-warn {
+  background: #422006;
+  color: #fde68a;
+  border-bottom: 1px solid #854d0e;
+  padding: 5px 12px;
+  font-size: 11.5px;
+}
+
+.chat-intel-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 3px;
+}
+
+.chat-intel-top .chat-intel-badge {
+  margin-bottom: 0;
+}
+
+.chat-intel-seat {
+  font-size: 10px;
+  font-weight: 700;
+  border-radius: 99px;
+  padding: 1px 6px;
+}
+
+.chat-intel-seat.avail {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.chat-intel-seat.empty {
+  background: #e5e7eb;
+  color: #4b5563;
+}
+
+.chat-intel-card.sold-out {
+  background: #f3f4f6;
+  border-color: #d1d5db;
+  color: #4b5563;
+}
+
+.chat-intel-btn:disabled {
+  background: #9ca3af;
+  cursor: not-allowed;
+}
+
+.result-extra-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 20px 0;
+}
+
+.result-extra-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  border-radius: 99px;
+  padding: 4px 12px;
+  font-size: 12px;
+  color: #475569;
+}
+
+.result-extra-chip strong {
+  color: #0f172a;
+}
+
+.notepad-checklist-box {
+  padding: 6px 10px;
 }

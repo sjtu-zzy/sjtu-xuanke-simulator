@@ -235,7 +235,11 @@ export const ResultReport: React.FC<ResultReportProps> = ({
       <div className="result-card">
         <div className="result-hero">
           <div style={{ fontSize: 12, opacity: 0.9, marginBottom: 4 }}>
-            {mode === 'story' ? '选课结束 · 最终个人课表' : '抢选结束 · 最终个人课表'}
+            {acceptedWafInterview
+              ? '选课终止 · 教务处约谈笔录'
+              : mode === 'story'
+              ? '选课结束 · 最终个人课表'
+              : '抢选结束 · 最终个人课表'}
             {role === 'scripter' ? ' · 脚本工程师视角' : ''}
           </div>
           <h1>
@@ -305,6 +309,27 @@ export const ResultReport: React.FC<ResultReportProps> = ({
             <div className="rsc-lbl">触发 429</div>
           </div>
         </div>
+
+        {(role === 'scripter' || (stats.snipedFromChat ?? 0) > 0) && (
+          <div className="result-extra-stats">
+            <div className="result-extra-chip">
+              <span>脚本请求</span>
+              <strong>{stats.scriptRequests ?? 0} 次</strong>
+            </div>
+            <div className="result-extra-chip">
+              <span>脚本抢中</span>
+              <strong>{stats.scriptSuccesses ?? 0} 门</strong>
+            </div>
+            <div className="result-extra-chip">
+              <span>触发熔断</span>
+              <strong>{stats.serverMeltdowns ?? 0} 次</strong>
+            </div>
+            <div className="result-extra-chip">
+              <span>群聊捡漏</span>
+              <strong>{stats.snipedFromChat ?? 0} 门</strong>
+            </div>
+          </div>
+        )}
 
         <div style={{ padding: 20 }}>
           <PrintTimetableSheet

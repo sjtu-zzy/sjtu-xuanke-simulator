@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { ChallengeGoalId, Course, Enrollment } from '../types';
 import { CHALLENGE_GOALS, evaluateChallengeGoal } from '../data/challenges';
+import { useDraggableWindow } from '../utils/useDraggableWindow';
 
 interface NotepadWindowProps {
   goalId: ChallengeGoalId;
@@ -25,15 +26,26 @@ export const NotepadWindow: React.FC<NotepadWindowProps> = ({
 }) => {
   const goalDef = CHALLENGE_GOALS.find((g) => g.id === goalId) ?? CHALLENGE_GOALS[0];
   const evaluation = evaluateChallengeGoal(goalId, enrollments, courses);
+  const initialPos = useMemo(
+    () => ({
+      x: Math.max(16, (typeof window !== 'undefined' ? window.innerWidth : 1280) - 376),
+      y: 72,
+    }),
+    []
+  );
+  const { pos, isDragging, handleMouseDown } = useDraggableWindow(initialPos, {
+    width: 360,
+    height: 300,
+  });
 
   return (
     <section
-      className="win-float-window notepad-win"
-      style={{ zIndex }}
+      className={`win-float-window notepad-win ${isDragging ? 'dragging' : ''}`}
+      style={{ left: pos.x, top: pos.y, zIndex }}
       aria-label="记事本 - 选课计划.txt"
       onMouseDown={onFocus}
     >
-      <div className="win-float-titlebar notepad-titlebar">
+      <div className="win-float-titlebar notepad-titlebar" onMouseDown={handleMouseDown}>
         <div className="win-float-title">
           <span>📝</span>
           <span>选课计划.txt - 记事本</span>

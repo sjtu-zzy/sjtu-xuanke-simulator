@@ -380,4 +380,88 @@ describe('challenges and achievements', () => {
     expect(text).toContain('幕后黑手');
     expect(text).toContain('[429 终身会员]');
   });
+
+  it('adapts mastermind ending wording for speedrun vs story mode', () => {
+    const speedEnd = evaluateEndingAndTitles({
+      mode: 'speedrun',
+      role: 'scripter',
+      goalId: 'free',
+      enrollments: [],
+      stats: {
+        startTime: 0,
+        endTime: 1000,
+        crashCount: 1,
+        kickoutCount: 0,
+        rateLimitCount: 0,
+        lotteryWon: 0,
+        lotteryLost: 0,
+        droppedCount: 0,
+        serverMeltdowns: 1,
+      },
+      courses: COURSES,
+    });
+    expect(speedEnd.ending.id).toBe('mastermind');
+    expect(speedEnd.ending.title).toContain('土豆终结者');
+    expect(speedEnd.ending.title).not.toContain('两次海选');
+  });
+
+  it('persists and restores notepadText via localStorage when available', () => {
+    const store = new Map<string, string>();
+    const prevWindow = (globalThis as { window?: unknown }).window;
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: {
+        localStorage: {
+          getItem: (k: string) => store.get(k) ?? null,
+          setItem: (k: string, v: string) => {
+            store.set(k, v);
+          },
+          removeItem: (k: string) => {
+            store.delete(k);
+          },
+        },
+      },
+    });
+    try {
+      saveSession({
+        version: 1,
+        savedAt: Date.now(),
+        mode: 'story',
+        lagLevel: 1,
+        role: 'scripter',
+        goalId: 'sleep_lover',
+        notepadText: '第一顺位宋浩，备选汤家凤',
+        profile: { name: '张三', studentId: '114514' },
+        enableTutorial: false,
+        phase: 'story_haixuan',
+        enrolledCounts: {},
+        hiddenFullSectionIds: [],
+        enrollments: [],
+        stats: {
+          startTime: 1,
+          endTime: 1,
+          crashCount: 0,
+          kickoutCount: 0,
+          rateLimitCount: 0,
+          lotteryWon: 0,
+          lotteryLost: 0,
+          droppedCount: 0,
+        },
+        jwcActIndex: 1,
+        adjustNoticePublished: false,
+        crashNoticePublished: false,
+        crashSeconds: 0,
+        speedrunTimeLeft: null,
+      });
+      const loaded = loadSession();
+      expect(loaded?.notepadText).toBe('第一顺位宋浩，备选汤家凤');
+      expect(loaded?.role).toBe('scripter');
+      expect(loaded?.goalId).toBe('sleep_lover');
+    } finally {
+      Object.defineProperty(globalThis, 'window', {
+        configurable: true,
+        value: prevWindow,
+      });
+    }
+  });
 });

@@ -1,5 +1,6 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { ChatMessage } from '../types';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ChatMessage, Course } from '../types';
+import { useDraggableWindow } from '../utils/useDraggableWindow';
 
 const QUICK_REPLIES = [
   '我卡成 502 了',
@@ -10,6 +11,8 @@ const QUICK_REPLIES = [
 
 interface ChatGroupWindowProps {
   messages: ChatMessage[];
+  courses: Course[];
+  enrolledCounts: Record<string, number>;
   onSendMessage: (text: string) => void;
   onJumpToPortal: (sectionId?: string) => void;
   onClose: () => void;
@@ -19,6 +22,8 @@ interface ChatGroupWindowProps {
 
 export const ChatGroupWindow: React.FC<ChatGroupWindowProps> = ({
   messages,
+  courses,
+  enrolledCounts,
   onSendMessage,
   onJumpToPortal,
   onClose,
@@ -27,6 +32,28 @@ export const ChatGroupWindow: React.FC<ChatGroupWindowProps> = ({
 }) => {
   const [draft, setDraft] = useState('');
   const endRef = useRef<HTMLDivElement | null>(null);
+
+  const initialPos = useMemo(
+    () => ({
+      x: Math.max(16, (typeof window !== 'undefined' ? window.innerWidth : 1280) - 376),
+      y: Math.max(48, (typeof window !== 'undefined' ? window.innerHeight : 800) - 468),
+    }),
+    []
+  );
+  const { pos, isDragging, handleMouseDown } = useDraggableWindow(initialPos, {
+    width: 360,
+    height: 424,
+  });
+
+  const sectionMap = useMemo(() => {
+    const map = new Map<string, { capacity: number; initialEnrolled: number }>();
+    for (const c of courses) {
+      for (const s of c.sections) {
+        map.set(s.id, { capacity: s.capacity, initialEnrolled: s.initialEnrolled });
+      }
+    }
+    return map;
+  }, [courses]);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: 'end' });
@@ -42,12 +69,12 @@ export const ChatGroupWindow: React.FC<ChatGroupWindowProps> = ({
 
   return (
     <section
-      className="win-float-window chat-win"
-      style={{ zIndex }}
+      className={`win-float-window chat-win ${isDragging ? 'dragging' : ''}`}
+      style={{ left: pos.x, top: pos.y, zIndex }}
       aria-label="浇大选课交流群 (486)"
       onMouseDown={onFocus}
     >
-      <div className="win-float-titlebar chat-win-titlebar">
+      <div className="win-float-titlebar chat-win-titlebar" onMouseDown={handleMouseDown}>
         <div className="win-float-title">
           <span>💬</span>
           <strong>浇大选课交流群 (486)</strong>
@@ -72,6 +99,10 @@ export const ChatGroupWindow: React.FC<ChatGroupWindowProps> = ({
             );
           }
           if (m.intelSectionId) {
+            const meta = sectionMap.get(m.intelSectionId);
+            const cur = meta ? enrolledCounts[m.intelSectionId] ?? meta.initialEnrolled : 0;
+            const remain = meta ? Math.max(0, meta.capacity - cur) : 0;
+            const soldOut = !meta || remain <= 0;
             return (
               <div key={m.id} className="chat-msg-row">
                 <div className="chat-avatar" style={{ background: m.color }}>
@@ -82,15 +113,21 @@ export const ChatGroupWindow: React.FC<ChatGroupWindowProps> = ({
                     <span className="chat-sender">{m.sender}</span>
                     <span className="chat-time">{m.time}</span>
                   </div>
-                  <div className="chat-intel-card">
-                    <div className="chat-intel-badge">⚡ 实时退课捡漏情报</div>
+                  <div className={`chat-intel-card ${soldOut ? 'sold-out' : ''}`}>
+                    <div className="chat-intel-top">
+                      <span className="chat-intel-badge">⚡ 实时退课捡漏情报</span>
+                      <span className={`chat-intel-seat ${soldOut ? 'empty' : 'avail'}`}>
+                        {soldOut ? '已被抢光' : `余 ${remain} 席`}
+                      </span>
+                    </div>
                     <div className="chat-intel-text">{m.text}</div>
                     <button
                       type="button"
                       className="chat-intel-btn"
+                      disabled={soldOut}
                       onClick={() => onJumpToPortal(m.intelSectionId)}
                     >
-                      切回选课页抢座 →
+                      {soldOut ? '名额已被抢走' : '切回选课页抢座 →'}
                     </button>
                   </div>
                 </div>

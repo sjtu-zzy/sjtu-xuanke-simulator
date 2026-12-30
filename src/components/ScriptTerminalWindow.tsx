@@ -7,9 +7,12 @@ import {
   SCRIPT_TEMPLATES,
   ScriptTemplateKey,
 } from '../utils/scriptEngine';
+import { useDraggableWindow } from '../utils/useDraggableWindow';
 
 interface ScriptTerminalWindowProps {
   courses: Course[];
+  enrolledCourseIds: Set<string>;
+  isLoggedIn: boolean;
   config: ScriptConfig;
   onConfigChange: (next: ScriptConfig) => void;
   running: boolean;
@@ -25,6 +28,8 @@ interface ScriptTerminalWindowProps {
 
 export const ScriptTerminalWindow: React.FC<ScriptTerminalWindowProps> = ({
   courses,
+  enrolledCourseIds,
+  isLoggedIn,
   config,
   onConfigChange,
   running,
@@ -40,7 +45,20 @@ export const ScriptTerminalWindow: React.FC<ScriptTerminalWindowProps> = ({
   const [leftView, setLeftView] = useState<'form' | 'code'>('form');
   const [codeDraft, setCodeDraft] = useState<string>(() => generateGrabPy(config));
   const [parseError, setParseError] = useState<string | null>(null);
+  const [targetSearch, setTargetSearch] = useState('');
   const logEndRef = useRef<HTMLDivElement | null>(null);
+
+  const initialPos = useMemo(
+    () => ({
+      x: 16,
+      y: Math.max(48, (typeof window !== 'undefined' ? window.innerHeight : 800) - 524),
+    }),
+    []
+  );
+  const { pos, isDragging, handleMouseDown } = useDraggableWindow(initialPos, {
+    width: 760,
+    height: 480,
+  });
 
   const validSectionIds = useMemo(() => {
     const s = new Set<string>();
@@ -50,9 +68,24 @@ export const ScriptTerminalWindow: React.FC<ScriptTerminalWindowProps> = ({
     return s;
   }, [courses]);
 
+  const filteredCourses = useMemo(() => {
+    const q = targetSearch.trim().toLowerCase();
+    if (!q) return courses;
+    return courses
+      .map((c) => {
+        const matchCourse = `${c.name} ${c.code}`.toLowerCase().includes(q);
+        const secs = matchCourse
+          ? c.sections
+          : c.sections.filter((s) =>
+              `${s.teacher} ${s.id} ${s.sectionCode}`.toLowerCase().includes(q)
+            );
+        return { ...c, sections: secs };
+      })
+      .filter((c) => c.sections.length > 0);
+  }, [courses, targetSearch]);
+
   const metrics = useMemo(() => computeScriptTickMetrics(config), [config]);
 
-  // Keep code editor synced when user tweaks form controls or switches into code view
   useEffect(() => {
     if (leftView === 'form') {
       setCodeDraft(generateGrabPy(config));
@@ -60,7 +93,6 @@ export const ScriptTerminalWindow: React.FC<ScriptTerminalWindowProps> = ({
     }
   }, [config, leftView]);
 
-  // Scroll logs to bottom when new entries arrive
   useEffect(() => {
     logEndRef.current?.scrollIntoView({ block: 'end' });
   }, [logs.length]);
@@ -83,6 +115,18 @@ export const ScriptTerminalWindow: React.FC<ScriptTerminalWindowProps> = ({
       ? config.targetSectionIds.filter((id) => id !== secId)
       : [...config.targetSectionIds, secId];
     onConfigChange({ ...config, targetSectionIds: nextIds });
+  };
+
+  const handlePickHotTargets = () => {
+    const picked: string[] = [];
+    for (const c of courses) {
+      if (enrolledCourseIds.has(c.id)) continue;
+      const best = [...c.sections]
+        .filter((s) => s.review.rating >= 4.5)
+        .sort((a, b) => b.review.rating - a.review.rating)[0];
+      if (best) picked.push(best.id);
+    }
+    onConfigChange({ ...config, targetSectionIds: Array.from(new Set(picked)) });
   };
 
   const handleCodeChange = (val: string) => {
@@ -113,12 +157,12 @@ export const ScriptTerminalWindow: React.FC<ScriptTerminalWindowProps> = ({
 
   return (
     <section
-      className="win-float-window script-term-win"
-      style={{ zIndex }}
+      className={`win-float-window script-term-win ${isDragging ? 'dragging' : ''}`}
+      style={{ left: pos.x, top: pos.y, zIndex }}
       aria-label="Terminal - grab_course.py"
       onMouseDown={onFocus}
     >
-      <div className="win-float-titlebar script-term-titlebar">
+      <div className="win-float-titlebar script-term-titlebar" onMouseDown={handleMouseDown}>
         <div className="win-float-title">
           <span className={`script-dot ${running ? 'live' : ''}`} />
           <span>Terminal - grab_course.py</span>
@@ -135,7 +179,6 @@ export const ScriptTerminalWindow: React.FC<ScriptTerminalWindowProps> = ({
       </div>
 
       <div className="script-term-body">
-        {/* Left Pane: Template Form <-> grab_course.py Code */}
         <div className="script-term-left">
           <div className="script-pane-tabs">
             <button
@@ -239,31 +282,67 @@ export const ScriptTerminalWindow: React.FC<ScriptTerminalWindowProps> = ({
                 </label>
               </div>
 
-              <div className="script-sec-label">
-                目标教学班（已勾选 {config.targetSectionIds.length}）
+              <div className="script-target-hdr">
+                <span className="script-sec-label">
+                  目标教学班（已勾选 {config.targetSectionIds.length}）
+                </span>
+                <div className="script-target-actions">
+                  <button type="button" className="script-mini-btn" onClick={handlePickHotTargets}>
+                    一键勾选 4.5+ 热门
+                  </button>
+                  <button
+                    type="button"
+                    className="script-mini-btn"
+                    onClick={() => onConfigChange({ ...config, targetSectionIds: [] })}
+                  >
+                    清空目标
+                  </button>
+                </div>
               </div>
+
+              <input
+                type="text"
+                className="script-target-search"
+                value={targetSearch}
+                onChange={(e) => setTargetSearch(e.target.value)}
+                placeholder="搜索课程 / 老师 / ID"
+                aria-label="搜索目标教学班"
+              />
+
               <div className="script-target-list">
-                {courses.map((course) => (
-                  <div key={course.id} className="script-target-group">
-                    <div className="script-target-course">{course.name}</div>
-                    {course.sections.slice(0, 3).map((sec) => {
-                      const checked = config.targetSectionIds.includes(sec.id);
-                      return (
-                        <label key={sec.id} className="script-target-item">
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() => handleToggleSection(sec.id)}
-                          />
-                          <span>
-                            {sec.teacher} · {sec.review.rating.toFixed(1)}分
-                          </span>
-                          <span className="script-sec-id">{sec.id}</span>
-                        </label>
-                      );
-                    })}
+                {filteredCourses.length === 0 ? (
+                  <div className="script-console-empty" style={{ marginTop: 2 }}>
+                    没有匹配的教学班
                   </div>
-                ))}
+                ) : (
+                  filteredCourses.map((course) => {
+                    const isCourseEnrolled = enrolledCourseIds.has(course.id);
+                    return (
+                      <div key={course.id} className="script-target-group">
+                        <div className="script-target-course">
+                          <span>{course.name}</span>
+                          {isCourseEnrolled && <span className="script-enrolled-tag">已选</span>}
+                        </div>
+                        {course.sections.map((sec) => {
+                          const checked = config.targetSectionIds.includes(sec.id);
+                          return (
+                            <label key={sec.id} className="script-target-item">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => handleToggleSection(sec.id)}
+                              />
+                              <span>
+                                {sec.teacher} · {sec.review.rating.toFixed(1)}分
+                              </span>
+                              <span className="script-sec-id">{sec.id}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    );
+                  })
+                )}
               </div>
             </div>
           ) : (
@@ -286,7 +365,6 @@ export const ScriptTerminalWindow: React.FC<ScriptTerminalWindowProps> = ({
           )}
         </div>
 
-        {/* Right Pane: Meters + Controls + Live Terminal */}
         <div className="script-term-right">
           <div className="script-meters">
             <div className="script-meter-row">
@@ -328,6 +406,12 @@ export const ScriptTerminalWindow: React.FC<ScriptTerminalWindowProps> = ({
               清屏
             </button>
           </div>
+
+          {!isLoggedIn && (
+            <div className="script-auth-warn">
+              请先在 Chrome 登录 jAccount 获取 Cookie
+            </div>
+          )}
 
           <div className="script-console">
             <div className="script-console-line info">

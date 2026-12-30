@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Course,
+  CourseCategory,
   Enrollment,
   GenEdModule,
   RoundPhase,
@@ -42,6 +43,7 @@ interface CoursePortalProps {
   onRequestDrop: (sectionId: string) => void;
   onOpenTimetableModal: () => void;
   onLazyExpand: (cb: () => void) => void;
+  focusTarget?: { courseId: string; category: CourseCategory; nonce: number } | null;
 }
 
 const ROUND_INFO: Record<string, { name: string; range: string }> = {
@@ -72,6 +74,7 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
   onRequestDrop,
   onOpenTimetableModal,
   onLazyExpand,
+  focusTarget = null,
 }) => {
   const isRepair = phase === 'story_repair_window';
   const isCrashPhase = phase === 'story_2045_crash';
@@ -154,6 +157,28 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
       setExpandedCourseId(null);
     }
   }, [phase, crashPortalMode, courses]);
+
+  useEffect(() => {
+    if (!focusTarget) return;
+    if (isCrashPhase) return;
+    if (isRepair && focusTarget.category === 'major') return;
+    setActiveTab(focusTarget.category);
+    setDraftQuery('');
+    setAppliedQuery('');
+    setGenEdFilter('all');
+    setDayFilter('all');
+    setAvailFilter('all');
+    setConflictFilter('all');
+    setLangFilter('all');
+    setExpandedCourseId(focusTarget.courseId);
+    const id = window.setTimeout(() => {
+      const el = document.querySelector(`[data-course-id="${focusTarget.courseId}"]`);
+      if (el && typeof el.scrollIntoView === 'function') {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 60);
+    return () => window.clearTimeout(id);
+  }, [focusTarget, isCrashPhase, isRepair]);
 
   const isLotteryRound =
     phase === 'story_haixuan' || phase === 'story_re_haixuan_1' || phase === 'story_re_haixuan_2';
@@ -527,7 +552,7 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
             const isExpanded = expandedCourseId === course.id;
             const courseEnrollment = enrollments.find((e) => e.courseId === course.id);
             return (
-              <div key={course.id} className="zf-course-panel">
+              <div key={course.id} data-course-id={course.id} className="zf-course-panel">
                 <div className="zf-course-hdr" onClick={() => handleToggleCourse(course.id)}>
                   <div className="zf-course-hdr-left">
                     <strong>

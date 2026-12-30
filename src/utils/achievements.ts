@@ -49,13 +49,22 @@ export function evaluateEndingAndTitles(params: {
       tone: 'red',
     };
   } else if (role === 'scripter' && meltdowns >= 1) {
-    ending = {
-      id: 'mastermind',
-      title: '幕后黑手：你亲自促成了两次海选',
-      subtitle: `你亲手触发了 ${meltdowns} 次服务器熔断，全校同学在群里骂的“脚本狗”竟然就是你自己。`,
-      badge: '隐藏结局 · 罪魁祸首',
-      tone: 'purple',
-    };
+    ending =
+      mode === 'speedrun'
+        ? {
+            id: 'mastermind',
+            title: '土豆终结者：你亲自打穿了 20:45 服务器',
+            subtitle: `你在纯抢选模式下触发了 ${meltdowns} 次服务器熔断，全校同学都在怒骂“到底是哪个脚本狗干的”。`,
+            badge: '隐藏结局 · 罪魁祸首',
+            tone: 'purple',
+          }
+        : {
+            id: 'mastermind',
+            title: '幕后黑手：你亲自促成了两次海选',
+            subtitle: `你亲手触发了 ${meltdowns} 次服务器熔断，全校同学在群里骂的“脚本狗”竟然就是你自己。`,
+            badge: '隐藏结局 · 罪魁祸首',
+            tone: 'purple',
+          };
   } else if (goalId !== 'free' && goalResult.passed) {
     const goalNames: Record<ChallengeGoalId, string> = {
       free: '自由选课',

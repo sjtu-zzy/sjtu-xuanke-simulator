@@ -188,6 +188,7 @@ export interface SavedSessionState {
   lagLevel: LagLevel;
   role?: PlayerRole;
   goalId?: ChallengeGoalId;
+  notepadText?: string;
   profile: StudentProfile;
   enableTutorial: boolean;
   phase: RoundPhase;

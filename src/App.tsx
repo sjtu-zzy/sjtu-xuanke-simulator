@@ -5,6 +5,7 @@ import {
   ChatMessage,
   ConsoleLogEntry,
   Course,
+  CourseCategory,
   Enrollment,
   GameMode,
   GameStats,
@@ -149,6 +150,11 @@ export default function App() {
   const [notepadText, setNotepadText] = useState<string>('');
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [chatUnread, setChatUnread] = useState<number>(0);
+  const [portalFocusTarget, setPortalFocusTarget] = useState<{
+    courseId: string;
+    category: CourseCategory;
+    nonce: number;
+  } | null>(null);
 
   // Script sandbox state (pure local simulation, zero real network calls)
   const [scriptConfig, setScriptConfig] = useState<ScriptConfig>(DEFAULT_SCRIPT_CONFIG);
@@ -228,6 +234,7 @@ export default function App() {
   const crashDeckRef = useRef<CrashOutcome[]>([]);
   const crashNoticeTargetSecRef = useRef<number>(95);
   const enrolledCountsRef = useRef(enrolledCounts);
+  const hiddenFullSectionsRef = useRef(hiddenFullSections);
   const enrollmentsRef = useRef(enrollments);
   const activeTabRef = useRef(activeTab);
   const loggedInTabRef = useRef(loggedInTab);
@@ -243,6 +250,7 @@ export default function App() {
   const logSeqRef = useRef(0);
 
   enrolledCountsRef.current = enrolledCounts;
+  hiddenFullSectionsRef.current = hiddenFullSections;
   enrollmentsRef.current = enrollments;
   activeTabRef.current = activeTab;
   loggedInTabRef.current = loggedInTab;
@@ -450,6 +458,7 @@ export default function App() {
       lagLevel,
       role,
       goalId,
+      notepadText,
       profile,
       enableTutorial,
       phase,
@@ -470,6 +479,7 @@ export default function App() {
     lagLevel,
     role,
     goalId,
+    notepadText,
     profile,
     enableTutorial,
     enrolledCounts,
@@ -588,9 +598,11 @@ export default function App() {
     lastChatPhaseRef.current = '';
     setOpenWindows({
       chat: false,
-      notepad: goalId !== 'free',
-      script: role === 'scripter',
+      notepad: false,
+      script: false,
     });
+    setNotepadText('');
+    setPortalFocusTarget(null);
     setChatMessages([
       {
         id: 'chat-init-sys',
@@ -649,6 +661,8 @@ export default function App() {
     setMode(savedSession.mode);
     setRole(savedSession.role ?? 'manual');
     setGoalId(savedSession.goalId ?? 'free');
+    setNotepadText(savedSession.notepadText ?? '');
+    setPortalFocusTarget(null);
     setLagLevel(savedSession.lagLevel);
     setProfile(savedSession.profile);
     setEnableTutorial(savedSession.enableTutorial);
@@ -667,14 +681,36 @@ export default function App() {
     setPhase(savedSession.phase);
     setOpenWindows({
       chat: false,
-      notepad: (savedSession.goalId ?? 'free') !== 'free',
-      script: (savedSession.role ?? 'manual') === 'scripter',
+      notepad: false,
+      script: false,
     });
+    if (chatMessages.length === 0) {
+      setChatMessages([
+        {
+          id: 'chat-resume-sys',
+          sender: 'system',
+          avatar: '系统',
+          color: '#6b7280',
+          text: '已恢复本地进度，重新加入「浇大选课交流群 (486)」',
+          time: nowTimeStr(),
+          isSystem: true,
+        },
+        {
+          id: 'chat-resume-1',
+          sender: '土豆观察员',
+          avatar: '土',
+          color: '#dc2626',
+          text: '回来啦？快先在 Chrome 登录 jAccount，再盯紧群里的退课捡漏情报！',
+          time: nowTimeStr(),
+        },
+      ]);
+      setChatUnread(1);
+    }
     if (savedSession.phase === 'story_2045_crash') {
       crashDeckRef.current = buildCrashDeck(true);
     }
     logConsole('log', `已恢复本地存档：${savedSession.phase}（需重新通过验证码登录）`);
-  }, [savedSession, resetCommonUi, logConsole]);
+  }, [savedSession, resetCommonUi, logConsole, chatMessages.length]);
 
   const handleClearSaved = useCallback(() => {
     clearSession();
@@ -736,6 +772,7 @@ export default function App() {
 
   // Real drop-seat intel in Act 7 & speedrun_live (genuinely frees 1 seat on a full section!)
   useEffect(() => {
+    if (!hasActiveSession) return;
     if (phase !== 'story_final_grab' && phase !== 'speedrun_live') return;
     let timerId = 0;
     const schedule = () => {
@@ -743,7 +780,7 @@ export default function App() {
       timerId = window.setTimeout(() => {
         if (phaseRef.current !== 'story_final_grab' && phaseRef.current !== 'speedrun_live') return;
         const fullCandidates = ALL_SECTIONS.filter((sec) => {
-          if (hiddenFullSections.has(sec.id)) return false;
+          if (hiddenFullSectionsRef.current.has(sec.id)) return false;
           if (enrollmentsRef.current.some((e) => e.sectionId === sec.id)) return false;
           return (enrolledCountsRef.current[sec.id] ?? sec.initialEnrolled) >= sec.capacity;
         });
@@ -770,23 +807,63 @@ export default function App() {
     };
     schedule();
     return () => window.clearTimeout(timerId);
-  }, [phase, hiddenFullSections, pushPeerMessage, logConsole]);
+  }, [phase, hasActiveSession, pushPeerMessage, logConsole]);
 
   // Passive cooldown when script is stopped
   useEffect(() => {
     if (phase === 'start' || phase === 'result' || scriptRunning) return;
     const id = window.setInterval(() => {
-      setServerLoad((prev) => (prev > 12 ? Math.max(12, prev - 3) : prev));
-      setWafRisk((prev) => (prev > 0 ? Math.max(0, prev - 2) : prev));
+      setServerLoad((prev) => (prev > 12 ? Math.max(12, prev - 8) : prev));
+      setWafRisk((prev) => (prev > 0 ? Math.max(0, prev - 5) : prev));
     }, 1500);
     return () => window.clearInterval(id);
   }, [phase, scriptRunning]);
 
   // Simulated local script runner (grab_course.py — ZERO real network requests)
   useEffect(() => {
-    if (!scriptRunning || phase === 'start' || phase === 'result' || wafArrestModal) return;
+    if (
+      !scriptRunning ||
+      phase === 'start' ||
+      phase === 'result' ||
+      wafArrestModal ||
+      lotteryModal ||
+      transitionText ||
+      dropTargetId
+    ) {
+      return;
+    }
     const id = window.setInterval(() => {
       const cfg = scriptConfigRef.current;
+
+      if (cfg.targetSectionIds.length === 0) {
+        pushScriptLog('warn', '[WARN] TARGETS 为空，请先在左侧勾选至少一个目标教学班');
+        setScriptRunning(false);
+        return;
+      }
+
+      if (loggedInTabRef.current === 'none') {
+        pushScriptLog('warn', '[401] 未检测到有效登录会话 (JSESSIONID)，请先在 Chrome 登录 jAccount');
+        return;
+      }
+
+      // Auto-stop if every configured target's course is already enrolled
+      const curPhase = phaseRef.current;
+      const isLottery =
+        curPhase === 'story_haixuan' ||
+        curPhase === 'story_re_haixuan_1' ||
+        curPhase === 'story_re_haixuan_2';
+      const isLive = curPhase === 'story_final_grab' || curPhase === 'speedrun_live';
+      const hasUnenrolledTarget = cfg.targetSectionIds.some((secId) => {
+        const info = findSection(secId);
+        if (!info) return false;
+        return !enrollmentsRef.current.some((e) => e.courseId === info.course.id);
+      });
+      if ((isLottery || isLive) && !hasUnenrolledTarget) {
+        pushScriptLog('ok', '[DONE] 目标课程已全部选入，脚本自动停止！');
+        setScriptRunning(false);
+        return;
+      }
+
       const metrics = computeScriptTickMetrics(cfg);
       const batchReqs = Math.max(1, Math.round(metrics.qps / 4));
       const nextLoad = Math.min(100, serverLoadRef.current + metrics.loadDelta);
@@ -799,10 +876,7 @@ export default function App() {
         scriptRequests: (s.scriptRequests ?? 0) + batchReqs,
       }));
 
-      const targetId =
-        cfg.targetSectionIds.length > 0
-          ? cfg.targetSectionIds[Math.floor(Math.random() * cfg.targetSectionIds.length)]
-          : 'math-calc-01';
+      const targetId = cfg.targetSectionIds[Math.floor(Math.random() * cfg.targetSectionIds.length)];
       logNetwork(
         'POST',
         `/xsxk/zzxkyzb_xkBcZy.html?jxb=${targetId}`,
@@ -818,6 +892,7 @@ export default function App() {
           ...s,
           serverMeltdowns: (s.serverMeltdowns ?? 0) + 1,
           crashCount: s.crashCount + 1,
+          caughtByWaf: s.caughtByWaf || nextRisk >= 100,
         }));
         pushScriptLog('err', `[MELTDOWN] 并发过载 (${Math.round(nextLoad)}%)！土豆服务器已被打穿 (502/504)`);
         logConsole('error', '[沙盒] 脚本并发打爆服务器，触发全站 502 熔断！');
@@ -850,14 +925,6 @@ export default function App() {
         return;
       }
 
-      // Realistic 429 vs live attempt logs
-      const curPhase = phaseRef.current;
-      const isLottery =
-        curPhase === 'story_haixuan' ||
-        curPhase === 'story_re_haixuan_1' ||
-        curPhase === 'story_re_haixuan_2';
-      const isLive = curPhase === 'story_final_grab' || curPhase === 'speedrun_live';
-
       if (nextLoad >= 75 || Math.random() < metrics.banChance) {
         pushScriptLog(
           'warn',
@@ -874,9 +941,10 @@ export default function App() {
         return;
       }
 
-      // Try genuinely grabbing one configured non-conflicting section
-      if ((isLottery || isLive) && loggedInTabRef.current !== 'none') {
+      // Try genuinely grabbing one configured non-conflicting visible section
+      if (isLottery || isLive) {
         const candidateId = cfg.targetSectionIds.find((secId) => {
+          if (hiddenFullSectionsRef.current.has(secId)) return false;
           const info = findSection(secId);
           if (!info) return false;
           if (enrollmentsRef.current.some((e) => e.courseId === info.course.id)) return false;
@@ -935,6 +1003,9 @@ export default function App() {
     scriptRunning,
     phase,
     wafArrestModal,
+    lotteryModal,
+    transitionText,
+    dropTargetId,
     logNetwork,
     pushScriptLog,
     logConsole,
@@ -2117,6 +2188,7 @@ export default function App() {
           onSelect={handleSelect}
           onRequestDrop={(id) => setDropTargetId(id)}
           onOpenTimetableModal={() => setShowTimetableModal(true)}
+          focusTarget={portalFocusTarget}
           onLazyExpand={(cb) => {
             if (lagLevel >= 1) {
               withRealisticAjax('正在加载...', cb, false, '/xsxk/zzxkyzb_cxJxbWithKchZzxkYzb.html', 'GET');
@@ -2270,12 +2342,24 @@ export default function App() {
       {openWindows.chat && (
         <ChatGroupWindow
           messages={chatMessages}
+          courses={COURSES}
+          enrolledCounts={enrolledCounts}
           onSendMessage={handleSendChatMessage}
-          onJumpToPortal={() => {
+          onJumpToPortal={(secId) => {
             setActiveTab(
               loggedInTabRef.current === 'xuanke2' && hasSecondXuankeTab ? 'xuanke2' : 'xuanke'
             );
             setOpenWindows((prev) => ({ ...prev, chat: false }));
+            if (secId) {
+              const info = findSection(secId);
+              if (info) {
+                setPortalFocusTarget({
+                  courseId: info.course.id,
+                  category: info.course.category,
+                  nonce: Date.now(),
+                });
+              }
+            }
           }}
           onClose={() => setOpenWindows((prev) => ({ ...prev, chat: false }))}
           zIndex={620 + windowOrder.indexOf('chat') * 10}
@@ -2299,20 +2383,26 @@ export default function App() {
       {role === 'scripter' && openWindows.script && (
         <ScriptTerminalWindow
           courses={COURSES}
+          enrolledCourseIds={new Set(enrollments.map((e) => e.courseId))}
+          isLoggedIn={hasActiveSession}
           config={scriptConfig}
           onConfigChange={setScriptConfig}
           running={scriptRunning}
           onToggleRunning={() => {
-            setScriptRunning((prev) => {
-              const next = !prev;
-              pushScriptLog(
-                next ? 'info' : 'warn',
-                next
-                  ? `启动模拟并发 (${scriptConfig.threads} 线程 / ${scriptConfig.intervalMs}ms)...`
-                  : '已手动停止脚本。'
-              );
-              return next;
-            });
+            if (scriptRunning) {
+              setScriptRunning(false);
+              pushScriptLog('warn', '已手动停止脚本。');
+              return;
+            }
+            if (scriptConfig.targetSectionIds.length === 0) {
+              pushScriptLog('warn', '[WARN] TARGETS 为空，请先在左侧勾选至少一个目标教学班');
+              return;
+            }
+            setScriptRunning(true);
+            pushScriptLog(
+              'info',
+              `启动模拟并发 (${scriptConfig.threads} 线程 / ${scriptConfig.intervalMs}ms)...`
+            );
           }}
           serverLoad={serverLoad}
           wafRisk={wafRisk}

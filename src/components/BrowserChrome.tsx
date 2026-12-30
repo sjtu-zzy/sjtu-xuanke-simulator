@@ -231,7 +231,8 @@ export const BrowserChrome: React.FC<BrowserChromeProps> = ({
         <div className="browser-viewport-host">
           <div
             ref={viewportRef}
-            className="browser-viewport"
+            className={`browser-viewport ${overlay ? 'is-obscured' : ''}`}
+            aria-hidden={overlay ? true : undefined}
             onScroll={(e) => {
               scrollMapRef.current[activeTab] = e.currentTarget.scrollTop;
             }}

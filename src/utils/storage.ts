@@ -74,6 +74,7 @@ export function loadSession(): SavedSessionState | null {
         parsed.goalId === 'speed_survivor'
           ? parsed.goalId
           : 'free',
+      notepadText: typeof parsed.notepadText === 'string' ? parsed.notepadText : '',
       profile: {
         name: parsed.profile.name.trim() || '张三',
         studentId: parsed.profile.studentId.trim() || '114514',
