@@ -127,10 +127,13 @@ export type RoundPhase =
   | 'story_repair_window' // 12/29 15:50 修复窗口期（主修消失只读侦察）
   | 'story_re_haixuan_1' // 12/29 18:00 第一次海选
   | 'story_re_haixuan_2' // 12/30 18:00 第二次海选
+  | 'story_migration_eve' // 12/31 16:20 服务器迁移 -> 19:30 迁移后全员0/容量禁选
   | 'story_final_grab' // 12/31 20:45 跨年夜抢选后半阶段
   | 'speedrun_countdown'
   | 'speedrun_live'
   | 'result';
+
+export type MigrationStage = 'migrating' | 'post_zero';
 
 export type BrowserTabId = 'xuanke' | 'xuanke2' | 'community' | 'jwc';
 
@@ -236,6 +239,7 @@ export interface SavedSessionState {
   emails?: EmailItem[];
   feedbackEmailSent?: boolean;
   jwcReplyDelivered?: boolean;
+  migrationStage?: MigrationStage;
 }
 
 export interface GameStats {
@@ -256,4 +260,5 @@ export interface GameStats {
   crashNightGrabs?: number;
   feedbackEmailSent?: boolean;
   jwcReplyReceived?: boolean;
+  witnessedMigration?: boolean;
 }

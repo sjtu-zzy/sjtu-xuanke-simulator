@@ -34,6 +34,7 @@ interface CoursePortalProps {
   enrollments: Enrollment[];
   toast: { type: 'info' | 'success' | 'error'; text: string } | null;
   crashPortalMode?: CrashPortalMode;
+  migrationPostZero?: boolean;
   portalFrozen?: boolean;
   ghostSectionId?: string | null;
   isBusy?: boolean;
@@ -55,6 +56,7 @@ const ROUND_INFO: Record<string, { name: string; range: string }> = {
   story_repair_window: { name: '第一次海选', range: '2026-12-29 18:00:00 - 2026-12-30 15:00:00' },
   story_re_haixuan_1: { name: '第一次海选', range: '2026-12-29 18:00:00 - 2026-12-30 15:00:00' },
   story_re_haixuan_2: { name: '第二次海选', range: '2026-12-30 18:00:00 - 2026-12-31 15:00:00' },
+  story_migration_eve: { name: '抢选后半阶段', range: '2026-12-31 20:45:00 - 2027-01-04 17:00:00' },
   story_final_grab: { name: '抢选后半阶段', range: '2026-12-31 20:45:00 - 2027-01-04 17:00:00' },
   speedrun_countdown: { name: '抢选', range: '2026-12-28 20:45:00 - 2027-01-04 17:00:00' },
   speedrun_live: { name: '抢选', range: '2026-12-28 20:45:00 - 2027-01-04 17:00:00' },
@@ -70,6 +72,7 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
   enrollments,
   toast,
   crashPortalMode = 'not_open',
+  migrationPostZero = false,
   portalFrozen = false,
   ghostSectionId = null,
   isBusy = false,
@@ -163,10 +166,20 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
           c.sections.some((s) => !hiddenFullSections.has(s.id) || selectedSectionIds.has(s.id))
       );
       setExpandedCourseId(firstMatch?.id ?? null);
+    } else if (phase === 'story_migration_eve' && migrationPostZero) {
+      const categoryCourses = courses.filter(
+        (c) =>
+          c.category === activeTab &&
+          c.sections.some((s) => !hiddenFullSections.has(s.id) || selectedSectionIds.has(s.id))
+      );
+      const enrolledFirst = categoryCourses.find((c) =>
+        enrollments.some((e) => e.courseId === c.id)
+      );
+      setExpandedCourseId((enrolledFirst ?? categoryCourses[0])?.id ?? null);
     } else {
       setExpandedCourseId(null);
     }
-  }, [phase, crashPortalMode, courses]);
+  }, [phase, crashPortalMode, migrationPostZero, courses]);
 
   useEffect(() => {
     if (!focusTarget) return;
@@ -228,7 +241,7 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
             if (!hay.includes(q)) return false;
           }
           if (dayFilter !== 'all' && !s.timeSlots.some((ts) => ts.day === dayFilter)) return false;
-          const cnt = enrolledCounts[s.id] ?? s.initialEnrolled;
+          const cnt = migrationPostZero ? 0 : enrolledCounts[s.id] ?? s.initialEnrolled;
           const cap = getEffectiveCapacity(s, capacityOverrides);
           if (availFilter === 'has' && cnt >= cap && !selectedSectionIds.has(s.id))
             return false;
@@ -243,8 +256,8 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
           capacitySort === 'default'
             ? secs
             : [...secs].sort((a, b) => {
-                const ca = enrolledCounts[a.id] ?? a.initialEnrolled;
-                const cb = enrolledCounts[b.id] ?? b.initialEnrolled;
+                const ca = migrationPostZero ? 0 : enrolledCounts[a.id] ?? a.initialEnrolled;
+                const cb = migrationPostZero ? 0 : enrolledCounts[b.id] ?? b.initialEnrolled;
                 const capA = getEffectiveCapacity(a, capacityOverrides);
                 const capB = getEffectiveCapacity(b, capacityOverrides);
                 if (capacitySort === 'avail_desc') {
@@ -269,6 +282,7 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
     hiddenFullSections,
     enrolledCounts,
     capacityOverrides,
+    migrationPostZero,
     selectedSectionIds,
     selectedSections,
   ]);
@@ -624,8 +638,9 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
                         {course.sections.map((section) => {
                           const enrolledNum =
                             enrolledCounts[section.id] ?? section.initialEnrolled;
+                          const displayEnrolledNum = migrationPostZero ? 0 : enrolledNum;
                           const effCap = getEffectiveCapacity(section, capacityOverrides);
-                          const isFull = enrolledNum >= effCap;
+                          const isFull = displayEnrolledNum >= effCap;
                           const enrollment = enrollments.find((e) => e.sectionId === section.id);
                           const isGhost = !!ghostSectionId && ghostSectionId === section.id;
                           const isEffectivelyPicked = !!enrollment || isGhost;
@@ -662,17 +677,25 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
                               <td>{section.language}</td>
                               <td
                                 className={
-                                  enrolledNum > effCap
+                                  migrationPostZero
+                                    ? ''
+                                    : displayEnrolledNum > effCap
                                     ? 'zf-cap-over'
                                     : isFull
                                     ? 'zf-cap-full'
                                     : ''
                                 }
                               >
-                                {enrolledNum}/{effCap}
+                                {displayEnrolledNum}/{effCap}
                               </td>
                               <td style={{ textAlign: 'center' }}>
-                                {isRepair ? (
+                                {migrationPostZero ? (
+                                  enrollment ? (
+                                    <span className="zf-op-text-enrolled">已选</span>
+                                  ) : (
+                                    <span className="zf-op-text-banned">禁选</span>
+                                  )
+                                ) : isRepair ? (
                                   <button type="button" className="zf-op-btn" disabled>
                                     选课
                                   </button>
@@ -738,7 +761,7 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
       <SelectedDrawer
         enrollments={enrollments}
         canDropEnrolled={canDropEnrolled}
-        readOnly={isRepair || isCrashPhase}
+        readOnly={isRepair || isCrashPhase || migrationPostZero}
         onRequestDrop={onRequestDrop}
         onOpenTimetableModal={onOpenTimetableModal}
       />
@@ -802,8 +825,10 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
                     <td>{detailTarget.course.property}</td>
                     <th>已选/容量</th>
                     <td>
-                      {enrolledCounts[detailTarget.section.id] ??
-                        detailTarget.section.initialEnrolled}
+                      {migrationPostZero
+                        ? 0
+                        : enrolledCounts[detailTarget.section.id] ??
+                          detailTarget.section.initialEnrolled}
                       /{getEffectiveCapacity(detailTarget.section, capacityOverrides)}
                     </td>
                   </tr>

@@ -22,6 +22,7 @@ interface ChatGroupWindowProps {
   capacityOverrides?: Record<string, number>;
   enrolledCourseIds?: Set<string>;
   jwcReplyDelivered?: boolean;
+  migrationStage?: 'none' | 'migrating' | 'post_zero';
   onSendMessage: (text: string) => void;
   onJumpToPortal: (sectionId?: string) => void;
   onClose: () => void;
@@ -36,6 +37,7 @@ export const ChatGroupWindow: React.FC<ChatGroupWindowProps> = ({
   capacityOverrides,
   enrolledCourseIds,
   jwcReplyDelivered = false,
+  migrationStage = 'none',
   onSendMessage,
   onJumpToPortal,
   onClose,
@@ -188,7 +190,15 @@ export const ChatGroupWindow: React.FC<ChatGroupWindowProps> = ({
       </div>
 
       <div className="chat-quick-row">
-        {(jwcReplyDelivered ? [...JWC_REPLY_QUICK_REPLIES, ...QUICK_REPLIES] : QUICK_REPLIES).map((txt) => (
+        {[
+          ...(migrationStage === 'migrating'
+            ? ['服务器正在迁移中😂']
+            : migrationStage === 'post_zero'
+            ? ['全是0/容量和禁选？？']
+            : []),
+          ...(jwcReplyDelivered ? JWC_REPLY_QUICK_REPLIES : []),
+          ...QUICK_REPLIES,
+        ].map((txt) => (
           <button
             key={txt}
             type="button"

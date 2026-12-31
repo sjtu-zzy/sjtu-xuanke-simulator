@@ -17,6 +17,7 @@ const PHASE_LABELS: Record<string, string> = {
   story_repair_window: '12/29 15:50 修复窗口期',
   story_re_haixuan_1: '12/29 第一次海选',
   story_re_haixuan_2: '12/30 第二次海选',
+  story_migration_eve: '12/31 跨年前夕·服务器迁移',
   story_final_grab: '12/31 抢选后半阶段',
   speedrun_countdown: '纯抢选倒计时',
   speedrun_live: '纯抢选进行中',

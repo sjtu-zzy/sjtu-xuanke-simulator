@@ -96,6 +96,7 @@ export const ALL_TITLES_CATALOG: TitleCatalogEntry[] = [
   { title: '极少数成功记录', hint: '在12/28 20:45炸服期间成为极少数选课成功记录之一。' },
   { title: '热心建言人', hint: '通过交大邮箱致信教务处反馈28日晚异常抢选结果。' },
   { title: '祝一切顺利', hint: '收到并见证12/30 19:31教务处经典回复邮件「祝一切顺利！」。' },
+  { title: '土豆迁移见证者', hint: '在12/31亲历「服务器正在迁移中」与全员 0/容量 禁选奇观。' },
   { title: '佛系选课人', hint: '未触发任何其他玩梗称号时自动获得。' },
 ];
 
@@ -229,6 +230,7 @@ export function evaluateEndingAndTitles(params: {
   if ((stats.crashNightGrabs ?? 0) >= 1) titles.push('极少数成功记录');
   if (stats.feedbackEmailSent) titles.push('热心建言人');
   if (stats.jwcReplyReceived) titles.push('祝一切顺利');
+  if (stats.witnessedMigration) titles.push('土豆迁移见证者');
   if (titles.length === 0) titles.push('佛系选课人');
 
   return { ending, titles, goalResult };

@@ -14,6 +14,7 @@ import {
   GameStats,
   JwcOverride,
   LagLevel,
+  MigrationStage,
   NetworkLogEntry,
   NoticeItem,
   PlayerRole,
@@ -73,6 +74,7 @@ import { MailClientWindow } from './components/MailClientWindow';
 import { NotepadWindow } from './components/NotepadWindow';
 import { CollectionModal } from './components/CollectionModal';
 import { JAccountPage } from './components/JAccountPage';
+import { ServerMigrationPage } from './components/ServerMigrationPage';
 import { CoursePortal, CrashPortalMode } from './components/CoursePortal';
 import { CommunityTab } from './components/CommunityTab';
 import { JwcTab } from './components/JwcTab';
@@ -125,6 +127,7 @@ const createEmptyStats = (): GameStats => ({
   crashNightGrabs: 0,
   feedbackEmailSent: false,
   jwcReplyReceived: false,
+  witnessedMigration: false,
 });
 
 const createEmptyScriptRunStats = (): ScriptRunStats => ({
@@ -295,6 +298,9 @@ export default function App() {
   const [finalGrabSeconds, setFinalGrabSeconds] = useState(0);
   const [crashNoticePublished, setCrashNoticePublished] = useState(false);
   const [adjustNoticePublished, setAdjustNoticePublished] = useState(false);
+  const [migrationStage, setMigrationStage] = useState<MigrationStage>('migrating');
+  const [migrationCountdown, setMigrationCountdown] = useState<number>(51);
+  const [migrationRefreshing, setMigrationRefreshing] = useState<boolean>(false);
 
   const [lotteryModal, setLotteryModal] = useState<LotteryModalData | null>(null);
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
@@ -328,6 +334,8 @@ export default function App() {
   const feedbackSentInReHaixuan2Ref = useRef(false);
   const jwcReplyDeliveredRef = useRef(jwcReplyDelivered);
   const crashNightGrabsRef = useRef(stats.crashNightGrabs ?? 0);
+  const migrationStageRef = useRef(migrationStage);
+  const migrationRefreshCountRef = useRef<number>(0);
   const profileRef = useRef(profile);
   const roleRef = useRef(role);
   const intelSectionIdsRef = useRef<Set<string>>(new Set());
@@ -356,6 +364,7 @@ export default function App() {
   feedbackEmailSentRef.current = feedbackEmailSent;
   jwcReplyDeliveredRef.current = jwcReplyDelivered;
   crashNightGrabsRef.current = stats.crashNightGrabs ?? 0;
+  migrationStageRef.current = migrationStage;
   profileRef.current = profile;
   roleRef.current = role;
 
@@ -574,6 +583,10 @@ export default function App() {
           reply = '“现有证据和技术手段尚不足以鉴别”——以后这句就是我的签名档了！';
         } else if (text.includes('回滚')) {
           reply = '回滚是不可能回滚的，这辈子都不可能回滚的，只能再海选两次这样子。';
+        } else if (text.includes('迁移')) {
+          reply = '我这边也在「服务器正在迁移中」转圈呢！跨年前四小时搬家真有你的。';
+        } else if (text.includes('禁选') || text.includes('0/')) {
+          reply = '全员 0/容量 加一排红字「禁选」，我已选的课旁边都写的 0/55 蓝字已选，笑不活了。';
         }
         pushPeerMessage(reply);
       }, replyDelay);
@@ -740,6 +753,7 @@ export default function App() {
       emails,
       feedbackEmailSent,
       jwcReplyDelivered,
+      migrationStage,
     };
     saveSession(payload);
   }, [
@@ -765,6 +779,7 @@ export default function App() {
     emails,
     feedbackEmailSent,
     jwcReplyDelivered,
+    migrationStage,
   ]);
 
   // Reset JWC history when act index unlocks new notices
@@ -930,6 +945,11 @@ export default function App() {
     resetAct3State();
     setFinalGrabSeconds(0);
     setAdjustNoticePublished(false);
+    setMigrationStage('migrating');
+    migrationStageRef.current = 'migrating';
+    setMigrationCountdown(51);
+    setMigrationRefreshing(false);
+    migrationRefreshCountRef.current = 0;
 
     logConsole(
       'log',
@@ -970,7 +990,8 @@ export default function App() {
     setEnrolledCounts(savedSession.enrolledCounts);
     enrolledCountsRef.current = savedSession.enrolledCounts;
     const restoredHidden =
-      savedSession.phase === 'story_final_grab'
+      savedSession.phase === 'story_final_grab' ||
+      savedSession.phase === 'story_migration_eve'
         ? new Set<string>()
         : new Set(savedSession.hiddenFullSectionIds);
     hiddenFullSectionsRef.current = restoredHidden;
@@ -1002,6 +1023,13 @@ export default function App() {
     setJwcActIndex(savedSession.jwcActIndex);
     setJwcUnread(false);
     setAdjustNoticePublished(savedSession.adjustNoticePublished);
+    const restoredMigStage: MigrationStage =
+      savedSession.migrationStage === 'post_zero' ? 'post_zero' : 'migrating';
+    setMigrationStage(restoredMigStage);
+    migrationStageRef.current = restoredMigStage;
+    setMigrationCountdown(51);
+    setMigrationRefreshing(false);
+    migrationRefreshCountRef.current = 0;
     setCrashNoticePublished(savedSession.crashNoticePublished);
     setCrashSeconds(savedSession.crashSeconds);
     crashSecondsRef.current = savedSession.crashSeconds;
@@ -1126,10 +1154,94 @@ export default function App() {
       pushPeerMessage('离大谱，昨晚炸服直接变成两次海选了，教务处真有你的。', { peerIdx: 1 });
     } else if (phase === 'story_re_haixuan_2') {
       pushPeerMessage('第二次海选开始了，还没中签的兄弟赶紧改志愿！', { peerIdx: 3 });
+    } else if (phase === 'story_migration_eve') {
+      pushPeerMessage('下午四点多登 i.sjtu 显示「服务器正在迁移中」，教务处这是跨年前现场换土豆了？', { peerIdx: 4 });
     } else if (phase === 'story_final_grab') {
       pushPeerMessage('跨年夜最后决战！有退课的老哥麻烦在群里喊一声！！', { peerIdx: 5 });
     }
   }, [phase, pushPeerMessage]);
+
+  const enterMigrationPostZero = useCallback(() => {
+    flashTransition('2026年12月31日  19:30', () => {
+      const empty = new Set<string>();
+      hiddenFullSectionsRef.current = empty;
+      setHiddenFullSections(empty);
+      setMigrationStage('post_zero');
+      migrationStageRef.current = 'post_zero';
+      setMigrationRefreshing(false);
+      setTabChaos({ type: 'none' });
+      if (loggedInTabRef.current === 'none') {
+        setLoggedInTab('xuanke');
+      }
+      setActiveTab(
+        loggedInTabRef.current === 'xuanke2' && hasSecondXuankeTab ? 'xuanke2' : 'xuanke'
+      );
+      setStats((s) => ({ ...s, witnessedMigration: true }));
+      logConsole('warn', '19:30 迁移完成！已进入选课页面，但所有课程人数显示 0/容量 且全员禁选');
+      const gen = phaseGenRef.current;
+      pushPeerMessage(
+        '卧槽迁移完了能进去了！但我一看所有课已选人数全是 0/容量，操作栏清一色红字「禁选」？？',
+        { peerIdx: 1 }
+      );
+      window.setTimeout(() => {
+        if (phaseGenRef.current !== gen) return;
+        pushPeerMessage(
+          '笑死，我已选上的课旁边都写着 0/容量 蓝字已选，教务处这波迁了个寂寞哈哈哈',
+          { peerIdx: 5 }
+        );
+      }, 1200);
+    });
+  }, [flashTransition, setTabChaos, hasSecondXuankeTab, logConsole, pushPeerMessage]);
+
+  const handleMigrationRefresh = useCallback(() => {
+    if (phaseRef.current !== 'story_migration_eve' || migrationStageRef.current !== 'migrating') {
+      return;
+    }
+    if (migrationRefreshing) return;
+    setMigrationRefreshing(true);
+    migrationRefreshCountRef.current += 1;
+    const attempt = migrationRefreshCountRef.current;
+    const gen = phaseGenRef.current;
+    window.setTimeout(() => {
+      if (phaseGenRef.current !== gen) return;
+      if (attempt >= 3) {
+        enterMigrationPostZero();
+        return;
+      }
+      setMigrationRefreshing(false);
+      setMigrationCountdown(51);
+      logNetwork(
+        'GET',
+        '/xsxk/zzxkyzb_cxZzxkYzbIndex.html',
+        503,
+        'Service Unavailable (Migrating)',
+        480
+      );
+      if (attempt === 1) {
+        pushPeerMessage(
+          '刷新半天还是「服务器正在迁移中」，跨年夜前四小时在生产环境搬家也是没谁了',
+          { peerIdx: 0 }
+        );
+      }
+    }, 480);
+  }, [migrationRefreshing, enterMigrationPostZero, logNetwork, pushPeerMessage]);
+
+  // Countdown during 12/31 16:20 server migration screen
+  useEffect(() => {
+    if (phase !== 'story_migration_eve' || migrationStage !== 'migrating' || transitionText) {
+      return;
+    }
+    const id = window.setInterval(() => {
+      setMigrationCountdown((prev) => {
+        if (prev <= 1) {
+          enterMigrationPostZero();
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [phase, migrationStage, transitionText, enterMigrationPostZero]);
 
   // Record run to multi-run persistent collection when reaching result screen
   useEffect(() => {
@@ -1387,6 +1499,17 @@ export default function App() {
         wasArmedBeforeOpenRef.current = false;
         armedBoost = true;
         pushScriptLog('ok', '[FIRE] 20:45:00.003 定时精准点火！首轮抢跑加速！');
+      }
+
+      // Pause while server migration / post-migration lock chapter is active
+      if (curPhase === 'story_migration_eve') {
+        setScriptRunStats((prev) => ({
+          ...prev,
+          timeout: prev.timeout + 1,
+          total: prev.total + 1,
+        }));
+        pushScriptLog('warn', '[503] 服务器正在迁移/禁选锁定中，暂不可提交请求');
+        return;
       }
 
       // Auto-stop if every configured target's course is already enrolled
@@ -2339,7 +2462,7 @@ export default function App() {
       return;
     }
     if (checkRateLimit()) return;
-    if (phase === 'story_repair_window') return;
+    if (phase === 'story_repair_window' || phase === 'story_migration_eve') return;
     if (phase === 'story_2045_crash') {
       if (crashSeconds >= 5) triggerStoryCrashStep();
       return;
@@ -2575,11 +2698,27 @@ export default function App() {
       phaseGenRef.current += 1;
       triggerLottery(
         '第二次海选筛选结果',
-        'story_final_grab',
-        '进入 12月31日 20:45 抢选后半阶段',
-        '2026年12月31日  20:45',
+        'story_migration_eve',
+        '前往 12月31日 16:20 查看选课系统',
+        '2026年12月31日  16:20',
         false
       );
+    } else if (phase === 'story_migration_eve') {
+      if (migrationStage === 'migrating') {
+        enterMigrationPostZero();
+      } else {
+        flashTransition('2026年12月31日  20:45', () => {
+          const empty = new Set<string>();
+          hiddenFullSectionsRef.current = empty;
+          setHiddenFullSections(empty);
+          setFinalGrabSeconds(0);
+          setPhase('story_final_grab');
+          setActiveTab(
+            loggedInTabRef.current === 'xuanke2' && hasSecondXuankeTab ? 'xuanke2' : 'xuanke'
+          );
+          logConsole('log', '已进入 12/31 20:45:00 跨年夜抢选后半阶段（已重新开放全部教学班）');
+        });
+      }
     } else if (phase === 'story_final_grab' || phase === 'speedrun_live') {
       phaseGenRef.current += 1;
       setStats((s) => ({ ...s, endTime: Date.now() }));
@@ -2594,6 +2733,10 @@ export default function App() {
       return;
     }
     if (activeTab !== 'xuanke' && activeTab !== 'xuanke2') return;
+    if (phase === 'story_migration_eve' && migrationStage === 'migrating') {
+      handleMigrationRefresh();
+      return;
+    }
     if (chaos.type === 'rate_limit' || chaos.type === 'wifi_drop') return;
     if (checkRateLimit()) return;
     const targetTab: 'xuanke' | 'xuanke2' = activeTab;
@@ -2813,6 +2956,8 @@ export default function App() {
         return { date: '2026/12/29', time: '18:18' };
       case 'story_re_haixuan_2':
         return { date: '2026/12/30', time: jwcReplyDelivered ? '19:31' : '18:12' };
+      case 'story_migration_eve':
+        return { date: '2026/12/31', time: migrationStage === 'migrating' ? '16:20' : '19:30' };
       case 'story_final_grab':
         return { date: '2026/12/31', time: formatClockSec(20 * 3600 + 45 * 60, finalGrabSeconds) };
       case 'speedrun_countdown':
@@ -2833,6 +2978,14 @@ export default function App() {
   const getTaskbarAction = (): { label?: string; disabled?: boolean } => {
     if (phase === 'story_2045_crash' && crashNoticePublished) {
       return { label: '快进到 12/29 15:50 修复窗口期 ▶' };
+    }
+    if (phase === 'story_migration_eve') {
+      return {
+        label:
+          migrationStage === 'migrating'
+            ? '快进到 12/31 19:30 迁移完成 ▶'
+            : '快进到 12/31 20:45 跨年夜抢选 ▶',
+      };
     }
     if (!hasActiveSession) return {};
     switch (phase) {
@@ -2964,6 +3117,9 @@ export default function App() {
       portalFrozen);
 
   const getTabTitle = (tabKey: 'xuanke' | 'xuanke2') => {
+    if (phase === 'story_migration_eve' && migrationStage === 'migrating') {
+      return '服务器正在迁移中';
+    }
     const ownsChaos = chaosScope === 'all' || chaosScope === tabKey;
     if (ownsChaos) {
       if (chaos.type === 'chrome_error') return 'i.sjtu.edu.cn';
@@ -2980,7 +3136,13 @@ export default function App() {
 
   const renderXuankeTab = (tabKey: 'xuanke' | 'xuanke2') => (
     <>
-      {loggedInTab !== tabKey ? (
+      {phase === 'story_migration_eve' && migrationStage === 'migrating' ? (
+        <ServerMigrationPage
+          countdown={migrationCountdown}
+          refreshing={migrationRefreshing}
+          onRefresh={handleMigrationRefresh}
+        />
+      ) : loggedInTab !== tabKey ? (
         <JAccountPage
           studentId={profile.studentId}
           isKickout={kickedTabs[tabKey]}
@@ -2999,6 +3161,7 @@ export default function App() {
           enrollments={enrollments}
           toast={toast}
           crashPortalMode={crashPortalMode}
+          migrationPostZero={phase === 'story_migration_eve' && migrationStage === 'post_zero'}
           portalFrozen={portalFrozen}
           ghostSectionId={ghostSectionId}
           isBusy={isBusy}
@@ -3203,6 +3366,7 @@ export default function App() {
           capacityOverrides={capacityOverrides}
           enrolledCourseIds={new Set(enrollments.map((e) => e.courseId))}
           jwcReplyDelivered={jwcReplyDelivered}
+          migrationStage={phase === 'story_migration_eve' ? migrationStage : 'none'}
           onSendMessage={handleSendChatMessage}
           onJumpToPortal={(secId) => {
             setActiveTab(
@@ -3437,6 +3601,17 @@ export default function App() {
                 resetAct3State();
                 crashDeckRef.current = buildCrashDeck(true);
                 logConsole('warn', '已进入 12/28 20:44:55 抢选阶段');
+              } else if (nextPhase === 'story_migration_eve') {
+                const empty = new Set<string>();
+                hiddenFullSectionsRef.current = empty;
+                setHiddenFullSections(empty);
+                setMigrationStage('migrating');
+                migrationStageRef.current = 'migrating';
+                setMigrationCountdown(51);
+                setMigrationRefreshing(false);
+                migrationRefreshCountRef.current = 0;
+                setStats((s) => ({ ...s, witnessedMigration: true }));
+                logConsole('warn', '已进入 12/31 16:20 服务器迁移维护页');
               } else if (nextPhase === 'story_final_grab') {
                 const empty = new Set<string>();
                 hiddenFullSectionsRef.current = empty;

@@ -5261,3 +5261,145 @@ select {
     flex-wrap: wrap;
   }
 }
+
+/* ================= 12/31 Server Migration Maintenance Page ================= */
+.mig-shell {
+  min-height: 100%;
+  background: #f7f9fc;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 28px 16px;
+}
+
+.mig-card {
+  width: 100%;
+  max-width: 440px;
+  background: #fff;
+  border: 1px solid #e6ebf2;
+  border-radius: 14px;
+  box-shadow: 0 8px 28px rgba(15, 23, 42, 0.05);
+  padding: 40px 32px 34px;
+  text-align: center;
+}
+
+.mig-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 12px;
+  border-radius: 99px;
+  background: #eff6ff;
+  color: #2563eb;
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 24px;
+}
+
+.mig-pill-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #2563eb;
+}
+
+.mig-icon-wrap {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 20px;
+}
+
+.mig-title {
+  margin: 0 0 12px;
+  font-size: 22px;
+  font-weight: 700;
+  color: #111827;
+  letter-spacing: -0.2px;
+}
+
+.mig-desc {
+  margin: 0 0 24px;
+  font-size: 13.5px;
+  line-height: 1.7;
+  color: #6b7280;
+}
+
+.mig-progress-track {
+  width: 100%;
+  height: 4px;
+  border-radius: 99px;
+  background: #e5e7eb;
+  overflow: hidden;
+  position: relative;
+  margin-bottom: 20px;
+}
+
+.mig-progress-bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 42%;
+  border-radius: 99px;
+  background: #2563eb;
+  animation: migSlide 1.6s ease-in-out infinite;
+}
+
+@keyframes migSlide {
+  0% {
+    left: -42%;
+  }
+  50% {
+    left: 34%;
+  }
+  100% {
+    left: 100%;
+  }
+}
+
+.mig-refresh-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 96px;
+  height: 36px;
+  padding: 0 20px;
+  border-radius: 8px;
+  border: 1px solid #d1d5db;
+  background: #fff;
+  color: #111827;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.mig-refresh-btn:hover:not(:disabled) {
+  background: #f9fafb;
+  border-color: #9ca3af;
+}
+
+.mig-refresh-btn:disabled {
+  color: #9ca3af;
+  cursor: wait;
+}
+
+.mig-countdown {
+  margin-top: 12px;
+  font-size: 12px;
+  color: #6b7280;
+}
+
+/* ================= Post-Migration 0/Capacity Zhengfang Text ================= */
+.zf-op-text-banned {
+  color: #e11d48;
+  font-weight: 700;
+  font-size: 13px;
+  user-select: none;
+}
+
+.zf-op-text-enrolled {
+  color: #337ab7;
+  font-weight: 700;
+  font-size: 13px;
+  user-select: none;
+}

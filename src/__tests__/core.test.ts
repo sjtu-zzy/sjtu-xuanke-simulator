@@ -662,7 +662,7 @@ describe('campus events, collection, and sound', () => {
 
   it('unlocks 热点续命战士 title and keeps catalogs complete', () => {
     expect(ALL_ENDINGS_CATALOG.length).toBe(9);
-    expect(ALL_TITLES_CATALOG.length).toBe(15);
+    expect(ALL_TITLES_CATALOG.length).toBe(16);
     const res = evaluateEndingAndTitles({
       mode: 'story',
       role: 'manual',
@@ -884,6 +884,85 @@ describe('mail storyline and crash-night ending', () => {
       expect(loaded?.stats.crashNightGrabs).toBe(1);
       expect(loaded?.stats.feedbackEmailSent).toBe(true);
       expect(loaded?.stats.jwcReplyReceived).toBe(true);
+    } finally {
+      Object.defineProperty(globalThis, 'window', {
+        configurable: true,
+        value: prevWindow,
+      });
+    }
+  });
+
+  it('unlocks 土豆迁移见证者 title and round-trips story_migration_eve state', () => {
+    const res = evaluateEndingAndTitles({
+      mode: 'story',
+      role: 'manual',
+      goalId: 'free',
+      enrollments: [],
+      stats: {
+        startTime: 0,
+        endTime: 1000,
+        crashCount: 0,
+        kickoutCount: 0,
+        rateLimitCount: 0,
+        lotteryWon: 0,
+        lotteryLost: 0,
+        droppedCount: 0,
+        witnessedMigration: true,
+      },
+      courses: COURSES,
+    });
+    expect(res.titles).toContain('土豆迁移见证者');
+
+    const store = new Map<string, string>();
+    const prevWindow = (globalThis as { window?: unknown }).window;
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: {
+        localStorage: {
+          getItem: (k: string) => store.get(k) ?? null,
+          setItem: (k: string, v: string) => {
+            store.set(k, v);
+          },
+          removeItem: (k: string) => {
+            store.delete(k);
+          },
+        },
+      },
+    });
+    try {
+      saveSession({
+        version: 1,
+        savedAt: Date.now(),
+        mode: 'story',
+        lagLevel: 1,
+        profile: { name: '张三', studentId: '114514' },
+        enableTutorial: false,
+        phase: 'story_migration_eve',
+        migrationStage: 'post_zero',
+        enrolledCounts: {},
+        hiddenFullSectionIds: [],
+        enrollments: [],
+        stats: {
+          startTime: 1,
+          endTime: 1,
+          crashCount: 0,
+          kickoutCount: 0,
+          rateLimitCount: 0,
+          lotteryWon: 0,
+          lotteryLost: 0,
+          droppedCount: 0,
+          witnessedMigration: true,
+        },
+        jwcActIndex: 4,
+        adjustNoticePublished: true,
+        crashNoticePublished: true,
+        crashSeconds: 90,
+        speedrunTimeLeft: null,
+      });
+      const loaded = loadSession();
+      expect(loaded?.phase).toBe('story_migration_eve');
+      expect(loaded?.migrationStage).toBe('post_zero');
+      expect(loaded?.stats.witnessedMigration).toBe(true);
     } finally {
       Object.defineProperty(globalThis, 'window', {
         configurable: true,

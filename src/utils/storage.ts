@@ -9,6 +9,7 @@ const VALID_PHASES: RoundPhase[] = [
   'story_repair_window',
   'story_re_haixuan_1',
   'story_re_haixuan_2',
+  'story_migration_eve',
   'story_final_grab',
   'speedrun_countdown',
   'speedrun_live',
@@ -133,6 +134,7 @@ export function loadSession(): SavedSessionState | null {
         crashNightGrabs: typeof parsed.stats.crashNightGrabs === 'number' ? parsed.stats.crashNightGrabs : 0,
         feedbackEmailSent: Boolean(parsed.stats.feedbackEmailSent),
         jwcReplyReceived: Boolean(parsed.stats.jwcReplyReceived),
+        witnessedMigration: Boolean(parsed.stats.witnessedMigration),
       },
       jwcActIndex: typeof parsed.jwcActIndex === 'number' ? parsed.jwcActIndex : 1,
       adjustNoticePublished: Boolean(parsed.adjustNoticePublished),
@@ -142,6 +144,7 @@ export function loadSession(): SavedSessionState | null {
       emails: Array.isArray(parsed.emails) ? parsed.emails.filter(isValidEmailItem) : undefined,
       feedbackEmailSent: Boolean(parsed.feedbackEmailSent),
       jwcReplyDelivered: Boolean(parsed.jwcReplyDelivered),
+      migrationStage: parsed.migrationStage === 'post_zero' ? 'post_zero' : 'migrating',
     };
   } catch {
     return null;
