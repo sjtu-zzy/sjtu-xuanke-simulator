@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { BrowserTabId, PlayerRole, SystemNotificationItem } from '../types';
+import { BrowserTabId, DesktopWindowId, PlayerRole, SystemNotificationItem } from '../types';
 
-export type DesktopWindowId = 'chat' | 'notepad' | 'script';
+export type { DesktopWindowId };
 
 interface WindowsTaskbarProps {
   clockDate: string;
@@ -10,6 +10,7 @@ interface WindowsTaskbarProps {
   openWindows: Record<DesktopWindowId, boolean>;
   onToggleWindow: (win: DesktopWindowId) => void;
   chatUnread: number;
+  mailUnread?: number;
   scriptRunning: boolean;
   goalPassed?: boolean;
   actionLabel?: string;
@@ -33,6 +34,7 @@ export const WindowsTaskbar: React.FC<WindowsTaskbarProps> = ({
   openWindows,
   onToggleWindow,
   chatUnread,
+  mailUnread = 0,
   scriptRunning,
   goalPassed = false,
   actionLabel,
@@ -77,6 +79,15 @@ export const WindowsTaskbar: React.FC<WindowsTaskbarProps> = ({
           <span>📝</span>
           <span>记事本</span>
           {goalPassed && <span className="taskbar-pill-dot ok" title="挑战目标已达成" />}
+        </button>
+        <button
+          type="button"
+          className={`taskbar-app-btn ${openWindows.mail ? 'active' : ''}`}
+          onClick={() => onToggleWindow('mail')}
+        >
+          <span>📧</span>
+          <span>交大邮箱</span>
+          {mailUnread > 0 && <span className="taskbar-pill-badge">{mailUnread > 99 ? '99+' : mailUnread}</span>}
         </button>
         {role === 'scripter' && (
           <button

@@ -10,12 +10,18 @@ const QUICK_REPLIES = [
   '还有不点名的通识吗',
 ];
 
+const JWC_REPLY_QUICK_REPLIES = [
+  '祝一切顺利！',
+  '现有证据不足以鉴别😂',
+];
+
 interface ChatGroupWindowProps {
   messages: ChatMessage[];
   courses: Course[];
   enrolledCounts: Record<string, number>;
   capacityOverrides?: Record<string, number>;
   enrolledCourseIds?: Set<string>;
+  jwcReplyDelivered?: boolean;
   onSendMessage: (text: string) => void;
   onJumpToPortal: (sectionId?: string) => void;
   onClose: () => void;
@@ -29,6 +35,7 @@ export const ChatGroupWindow: React.FC<ChatGroupWindowProps> = ({
   enrolledCounts,
   capacityOverrides,
   enrolledCourseIds,
+  jwcReplyDelivered = false,
   onSendMessage,
   onJumpToPortal,
   onClose,
@@ -181,7 +188,7 @@ export const ChatGroupWindow: React.FC<ChatGroupWindowProps> = ({
       </div>
 
       <div className="chat-quick-row">
-        {QUICK_REPLIES.map((txt) => (
+        {(jwcReplyDelivered ? [...JWC_REPLY_QUICK_REPLIES, ...QUICK_REPLIES] : QUICK_REPLIES).map((txt) => (
           <button
             key={txt}
             type="button"

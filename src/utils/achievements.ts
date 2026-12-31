@@ -24,6 +24,13 @@ export const ALL_ENDINGS_CATALOG: EndingCatalogEntry[] = [
     hint: '脚本身份下触发 WAF 403 锁定后，选择「接受教务处约谈」。',
   },
   {
+    id: 'evidence_insufficient',
+    title: '证据不足·安全下车',
+    badge: '隐藏结局 · 极少数记录',
+    tone: 'purple',
+    hint: '在12/28 20:45炸服当晚奇迹抢入至少1门课程并完成选课（未被WAF约谈）。',
+  },
+  {
     id: 'mastermind',
     title: '幕后黑手 / 土豆终结者',
     badge: '隐藏结局 · 罪魁祸首',
@@ -86,6 +93,9 @@ export const ALL_TITLES_CATALOG: TitleCatalogEntry[] = [
   { title: '机房纵火犯', hint: '单局触发 ≥2 次服务器熔断。' },
   { title: '退选犹豫症', hint: '单局累计退选课程 ≥3 次。' },
   { title: '热点续命战士', hint: '遭遇校园网断连后成功切换手机 5G 热点续命。' },
+  { title: '极少数成功记录', hint: '在12/28 20:45炸服期间成为极少数选课成功记录之一。' },
+  { title: '热心建言人', hint: '通过交大邮箱致信教务处反馈28日晚异常抢选结果。' },
+  { title: '祝一切顺利', hint: '收到并见证12/30 19:31教务处经典回复邮件「祝一切顺利！」。' },
   { title: '佛系选课人', hint: '未触发任何其他玩梗称号时自动获得。' },
 ];
 
@@ -134,6 +144,17 @@ export function evaluateEndingAndTitles(params: {
       subtitle: '你因涉嫌高频脚本冲击土豆服务器，被网络信息中心连夜请去喝茶写三千字检讨。',
       badge: '隐藏结局 · 红牌出局',
       tone: 'red',
+    };
+  } else if ((stats.crashNightGrabs ?? 0) >= 1) {
+    ending = {
+      id: 'evidence_insufficient',
+      title: '证据不足·安全下车',
+      subtitle:
+        role === 'scripter'
+          ? '经核查，28日晚确有极少数选课成功记录。由于现有证据和技术手段尚不足以鉴别异常手段，你带着奇迹课表安全下车。祝一切顺利！'
+          : '你在12/28 20:45炸服炼狱里硬生生挤进了极少数成功记录，面对全校质疑与排查溯源稳稳安全下车。祝一切顺利！',
+      badge: '隐藏结局 · 极少数记录',
+      tone: 'purple',
     };
   } else if (role === 'scripter' && meltdowns >= 1) {
     ending =
@@ -205,6 +226,9 @@ export function evaluateEndingAndTitles(params: {
   if (meltdowns >= 2) titles.push('机房纵火犯');
   if (stats.droppedCount >= 3) titles.push('退选犹豫症');
   if ((stats.wifiRecovered ?? 0) >= 1) titles.push('热点续命战士');
+  if ((stats.crashNightGrabs ?? 0) >= 1) titles.push('极少数成功记录');
+  if (stats.feedbackEmailSent) titles.push('热心建言人');
+  if (stats.jwcReplyReceived) titles.push('祝一切顺利');
   if (titles.length === 0) titles.push('佛系选课人');
 
   return { ending, titles, goalResult };

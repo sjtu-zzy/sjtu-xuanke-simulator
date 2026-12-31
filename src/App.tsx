@@ -7,6 +7,8 @@ import {
   ConsoleLogEntry,
   Course,
   CourseCategory,
+  EmailFeedbackTone,
+  EmailItem,
   Enrollment,
   GameMode,
   GameStats,
@@ -25,6 +27,11 @@ import {
   SystemNotificationItem,
 } from './types';
 import { ALL_SECTIONS, COURSES, findSection } from './data/courses';
+import {
+  createInitialEmails,
+  createJwcReplyEmail,
+  createPlayerFeedbackEmail,
+} from './data/emails';
 import { JWC_NOTICES } from './data/notices';
 import { evaluateChallengeGoal } from './data/challenges';
 import { hasTimeOverlap } from './utils/schedule';
@@ -62,6 +69,7 @@ import { DevToolsPanel } from './components/DevToolsPanel';
 import { DesktopWindowId, WindowsTaskbar } from './components/WindowsTaskbar';
 import { ScriptTerminalWindow } from './components/ScriptTerminalWindow';
 import { ChatGroupWindow } from './components/ChatGroupWindow';
+import { MailClientWindow } from './components/MailClientWindow';
 import { NotepadWindow } from './components/NotepadWindow';
 import { CollectionModal } from './components/CollectionModal';
 import { JAccountPage } from './components/JAccountPage';
@@ -114,6 +122,9 @@ const createEmptyStats = (): GameStats => ({
   caughtByWaf: false,
   snipedFromChat: 0,
   wifiRecovered: 0,
+  crashNightGrabs: 0,
+  feedbackEmailSent: false,
+  jwcReplyReceived: false,
 });
 
 const createEmptyScriptRunStats = (): ScriptRunStats => ({
@@ -183,9 +194,18 @@ export default function App() {
   const [openWindows, setOpenWindows] = useState<Record<DesktopWindowId, boolean>>({
     chat: false,
     notepad: false,
+    mail: false,
     script: false,
   });
-  const [windowOrder, setWindowOrder] = useState<DesktopWindowId[]>(['notepad', 'chat', 'script']);
+  const [windowOrder, setWindowOrder] = useState<DesktopWindowId[]>([
+    'notepad',
+    'chat',
+    'mail',
+    'script',
+  ]);
+  const [emails, setEmails] = useState<EmailItem[]>([]);
+  const [feedbackEmailSent, setFeedbackEmailSent] = useState<boolean>(false);
+  const [jwcReplyDelivered, setJwcReplyDelivered] = useState<boolean>(false);
   const [notepadText, setNotepadText] = useState<string>('');
   const [wishlistSectionIds, setWishlistSectionIds] = useState<string[]>([]);
   const [capacityOverrides, setCapacityOverrides] = useState<Record<string, number>>({});
@@ -258,6 +278,7 @@ export default function App() {
     title: string;
     body: string;
     targetTab?: BrowserTabId;
+    targetWindow?: DesktopWindowId;
   } | null>(null);
   const [notifications, setNotifications] = useState<SystemNotificationItem[]>([]);
   const [chaos, setChaos] = useState<ChaosState>({ type: 'none' });
@@ -303,6 +324,12 @@ export default function App() {
   const wafRiskRef = useRef(wafRisk);
   const chaosRef = useRef(chaos);
   const wafArrestModalRef = useRef(wafArrestModal);
+  const feedbackEmailSentRef = useRef(feedbackEmailSent);
+  const feedbackSentInReHaixuan2Ref = useRef(false);
+  const jwcReplyDeliveredRef = useRef(jwcReplyDelivered);
+  const crashNightGrabsRef = useRef(stats.crashNightGrabs ?? 0);
+  const profileRef = useRef(profile);
+  const roleRef = useRef(role);
   const intelSectionIdsRef = useRef<Set<string>>(new Set());
   const triggeredEventsRef = useRef<Set<CampusEventId>>(new Set());
   const wasArmedBeforeOpenRef = useRef<boolean>(false);
@@ -326,6 +353,11 @@ export default function App() {
   wafRiskRef.current = wafRisk;
   chaosRef.current = chaos;
   wafArrestModalRef.current = wafArrestModal;
+  feedbackEmailSentRef.current = feedbackEmailSent;
+  jwcReplyDeliveredRef.current = jwcReplyDelivered;
+  crashNightGrabsRef.current = stats.crashNightGrabs ?? 0;
+  profileRef.current = profile;
+  roleRef.current = role;
 
   const hasActiveSession =
     loggedInTab === 'xuanke' || (loggedInTab === 'xuanke2' && hasSecondXuankeTab);
@@ -414,6 +446,24 @@ export default function App() {
     setWindowOrder((prev) => [...prev.filter((w) => w !== win), win]);
   }, []);
 
+  const openFloatingWindow = useCallback(
+    (win: DesktopWindowId) => {
+      if (win === 'chat') setChatUnread(0);
+      setOpenWindows((prev) =>
+        typeof window !== 'undefined' && window.innerWidth <= 768
+          ? {
+              chat: win === 'chat',
+              notepad: win === 'notepad',
+              mail: win === 'mail',
+              script: win === 'script',
+            }
+          : { ...prev, [win]: true }
+      );
+      focusWindow(win);
+    },
+    [focusWindow]
+  );
+
   const toggleWindow = useCallback(
     (win: DesktopWindowId) => {
       setOpenWindows((prev) => {
@@ -425,6 +475,7 @@ export default function App() {
             return {
               chat: win === 'chat',
               notepad: win === 'notepad',
+              mail: win === 'mail',
               script: win === 'script',
             };
           }
@@ -448,7 +499,7 @@ export default function App() {
         loggedInTabRef.current === 'xuanke2' && hasSecondXuankeTab ? 'xuanke2' : 'xuanke'
       );
       if (typeof window !== 'undefined' && window.innerWidth <= 768) {
-        setOpenWindows({ chat: false, notepad: false, script: false });
+        setOpenWindows({ chat: false, notepad: false, mail: false, script: false });
       }
       if (secId) {
         const info = findSection(secId);
@@ -473,7 +524,7 @@ export default function App() {
       setScriptConfig(next);
       setOpenWindows((prev) =>
         typeof window !== 'undefined' && window.innerWidth <= 768
-          ? { chat: false, notepad: false, script: true }
+          ? { chat: false, notepad: false, mail: false, script: true }
           : { ...prev, script: true }
       );
       focusWindow('script');
@@ -517,6 +568,12 @@ export default function App() {
           reply = '可以切去旁边的 SJTU 选课社区看一眼评分，别选成雷课了！';
         } else if (text.includes('早八')) {
           reply = '早八？那是给大一勇士上的，我这学期誓死守护 10 点起床。';
+        } else if (text.includes('祝一切顺利')) {
+          reply = '祝一切顺利！教务处公文文学满分，我直接背诵全文。';
+        } else if (text.includes('证据')) {
+          reply = '“现有证据和技术手段尚不足以鉴别”——以后这句就是我的签名档了！';
+        } else if (text.includes('回滚')) {
+          reply = '回滚是不可能回滚的，这辈子都不可能回滚的，只能再海选两次这样子。';
         }
         pushPeerMessage(reply);
       }, replyDelay);
@@ -525,7 +582,12 @@ export default function App() {
   );
 
   const pushSystemNotification = useCallback(
-    (title: string, body: string, targetTab: BrowserTabId = 'jwc') => {
+    (
+      title: string,
+      body: string,
+      targetTab: BrowserTabId = 'jwc',
+      targetWindow?: DesktopWindowId
+    ) => {
       logSeqRef.current += 1;
       const item: SystemNotificationItem = {
         id: `sn-${logSeqRef.current}`,
@@ -533,14 +595,86 @@ export default function App() {
         body,
         time: nowTimeStr(),
         read: false,
-        targetTab,
+        targetTab: targetWindow ? undefined : targetTab,
       };
       setNotifications((prev) => [item, ...prev].slice(0, 20));
-      setSysToast({ title, body, targetTab });
+      setSysToast({
+        title,
+        body,
+        targetTab: targetWindow ? undefined : targetTab,
+        targetWindow,
+      });
       playNotify();
     },
     []
   );
+
+  const handleSelectEmail = useCallback((emailId: string) => {
+    setEmails((prev) =>
+      prev.map((e) => (e.id === emailId ? { ...e, unread: false } : e))
+    );
+  }, []);
+
+  const handleSendFeedbackEmail = useCallback(
+    (tone: EmailFeedbackTone) => {
+      if (feedbackEmailSentRef.current || jwcReplyDeliveredRef.current) return;
+      feedbackEmailSentRef.current = true;
+      if (phaseRef.current === 'story_re_haixuan_2') {
+        feedbackSentInReHaixuan2Ref.current = true;
+      }
+      setFeedbackEmailSent(true);
+      setStats((s) => ({ ...s, feedbackEmailSent: true }));
+      const timeText =
+        phaseRef.current === 'story_repair_window'
+          ? adjustNoticePublished
+            ? '2026年12月29日 下午 4:10'
+            : '2026年12月29日 下午 3:50'
+          : phaseRef.current === 'story_re_haixuan_1'
+          ? '2026年12月29日 下午 6:18'
+          : '2026年12月30日 下午 6:12';
+      const sentMail = createPlayerFeedbackEmail(profileRef.current, tone, timeText);
+      setEmails((prev) => (prev.some((e) => e.id === sentMail.id) ? prev : [sentMail, ...prev]));
+      playSuccess();
+      logConsole('log', '[邮箱] 已向教务处发送反馈邮件');
+      pushPeerMessage('有人给教务处发邮件要求回滚28日晚记录了，坐等回复！', { peerIdx: 1 });
+    },
+    [adjustNoticePublished, logConsole, pushPeerMessage]
+  );
+
+  const deliverJwcReply = useCallback(() => {
+    if (jwcReplyDeliveredRef.current) return;
+    jwcReplyDeliveredRef.current = true;
+    setJwcReplyDelivered(true);
+    setStats((s) => ({ ...s, jwcReplyReceived: true }));
+    const hadGrab = crashNightGrabsRef.current > 0;
+    const replyMail = createJwcReplyEmail(profileRef.current, {
+      directReply: feedbackEmailSentRef.current,
+      hadCrashNightGrab: hadGrab,
+      isScripter: roleRef.current === 'scripter',
+    });
+    setEmails((prev) => (prev.some((e) => e.id === replyMail.id) ? prev : [replyMail, ...prev]));
+    pushSystemNotification(
+      '海上浇透大学交大邮箱',
+      '收到新邮件：Re: 关于建议回滚12月28日晚异常抢选结果的反馈 — 点击打开邮箱查看',
+      'jwc',
+      'mail'
+    );
+    logConsole('warn', '[邮箱] 收到教务处 12/30 19:31 回复邮件（祝一切顺利！）');
+    pushPeerMessage(
+      '卧槽！教务处回邮件了：“28日晚确有极少数选课成功记录，但现有证据和技术手段尚不足以鉴别是否使用异常手段……”',
+      { peerIdx: 4 }
+    );
+    const gen = phaseGenRef.current;
+    window.setTimeout(() => {
+      if (phaseGenRef.current !== gen) return;
+      pushPeerMessage(
+        hadGrab
+          ? '等等……刚才28号晚上是不是就有人安全下车了？！祝一切顺利！😂'
+          : '“暂不具备依据违纪处分规定认定并处理的充分条件”——经典永流传，祝一切顺利！',
+        { peerIdx: 0 }
+      );
+    }, 1200);
+  }, [logConsole, pushPeerMessage, pushSystemNotification]);
 
   const setTabChaos = useCallback((next: ChaosState, scope?: 'all' | 'xuanke' | 'xuanke2') => {
     setChaos(next);
@@ -603,6 +737,9 @@ export default function App() {
       crashNoticePublished,
       crashSeconds,
       speedrunTimeLeft,
+      emails,
+      feedbackEmailSent,
+      jwcReplyDelivered,
     };
     saveSession(payload);
   }, [
@@ -625,6 +762,9 @@ export default function App() {
     crashNoticePublished,
     crashSeconds,
     speedrunTimeLeft,
+    emails,
+    feedbackEmailSent,
+    jwcReplyDelivered,
   ]);
 
   // Reset JWC history when act index unlocks new notices
@@ -706,10 +846,11 @@ export default function App() {
     phaseGenRef.current += 1;
     clearSession();
     setSavedSession(null);
-    setProfile((prev) => ({
-      name: prev.name.trim() || '张三',
-      studentId: prev.studentId.trim() || '114514',
-    }));
+    const nextProfile = {
+      name: profile.name.trim() || '张三',
+      studentId: profile.studentId.trim() || '114514',
+    };
+    setProfile(nextProfile);
     resetCommonUi();
     setJwcActIndex(1);
     setJwcUnread(false);
@@ -720,6 +861,13 @@ export default function App() {
     setEnrollments([]);
     enrollmentsRef.current = [];
     setStats(createEmptyStats());
+    crashNightGrabsRef.current = 0;
+    setEmails(createInitialEmails(nextProfile));
+    setFeedbackEmailSent(false);
+    feedbackEmailSentRef.current = false;
+    feedbackSentInReHaixuan2Ref.current = false;
+    setJwcReplyDelivered(false);
+    jwcReplyDeliveredRef.current = false;
     setNetworkLogs([]);
     setConsoleLogs([]);
     setNotifications([]);
@@ -743,6 +891,7 @@ export default function App() {
     setOpenWindows({
       chat: false,
       notepad: false,
+      mail: false,
       script: false,
     });
     setNotepadText('');
@@ -829,6 +978,27 @@ export default function App() {
     setEnrollments(savedSession.enrollments);
     enrollmentsRef.current = savedSession.enrollments;
     setStats(savedSession.stats);
+    crashNightGrabsRef.current = savedSession.stats.crashNightGrabs ?? 0;
+    const restoredEmails =
+      savedSession.emails && savedSession.emails.length > 0
+        ? savedSession.emails
+        : createInitialEmails(savedSession.profile);
+    setEmails(restoredEmails);
+    const restoredFeedback = Boolean(
+      savedSession.feedbackEmailSent ||
+        savedSession.stats.feedbackEmailSent ||
+        restoredEmails.some((e) => e.id === 'mail-player-feedback')
+    );
+    setFeedbackEmailSent(restoredFeedback);
+    feedbackEmailSentRef.current = restoredFeedback;
+    feedbackSentInReHaixuan2Ref.current = false;
+    const restoredReply = Boolean(
+      savedSession.jwcReplyDelivered ||
+        savedSession.stats.jwcReplyReceived ||
+        restoredEmails.some((e) => e.id === 'mail-jwc-reply-1230')
+    );
+    setJwcReplyDelivered(restoredReply);
+    jwcReplyDeliveredRef.current = restoredReply;
     setJwcActIndex(savedSession.jwcActIndex);
     setJwcUnread(false);
     setAdjustNoticePublished(savedSession.adjustNoticePublished);
@@ -854,6 +1024,7 @@ export default function App() {
     setOpenWindows({
       chat: false,
       notepad: false,
+      mail: false,
       script: false,
     });
     if (chatMessages.length === 0) {
@@ -923,6 +1094,24 @@ export default function App() {
     logConsole('warn', '[教务处] 已发布《关于抢选暂停的紧急通知》');
     pushPeerMessage('！！教务处刚发紧急通知了：抢选暂停！大家快切去教务处看！', { peerIdx: 4 });
   }, [phase, crashSeconds, crashNoticePublished, pushSystemNotification, logConsole, pushPeerMessage]);
+
+  // Deliver the iconic 12/30 19:31 JWC reply email during story_re_haixuan_2
+  useEffect(() => {
+    if (phase !== 'story_re_haixuan_2' || !hasActiveSession || jwcReplyDelivered) {
+      return;
+    }
+    const gen = phaseGenRef.current;
+    const delayMs = feedbackEmailSent
+      ? feedbackSentInReHaixuan2Ref.current
+        ? 5000
+        : 7000
+      : 13000;
+    const id = window.setTimeout(() => {
+      if (phaseGenRef.current !== gen || jwcReplyDeliveredRef.current) return;
+      deliverJwcReply();
+    }, delayMs);
+    return () => window.clearTimeout(id);
+  }, [phase, hasActiveSession, jwcReplyDelivered, feedbackEmailSent, deliverJwcReply]);
 
   // Reactive classmate chatter when phase transitions
   useEffect(() => {
@@ -1313,6 +1502,67 @@ export default function App() {
       }
 
       if (curPhase === 'story_2045_crash' || curPhase === 'story_repair_window') {
+        if (
+          curPhase === 'story_2045_crash' &&
+          crashSecondsRef.current >= 5 &&
+          crashNightGrabsRef.current === 0 &&
+          Math.random() < 0.14
+        ) {
+          const miracleId = cfg.targetSectionIds.find((secId) => {
+            if (hiddenFullSectionsRef.current.has(secId)) return false;
+            const info = findSection(secId);
+            if (!info) return false;
+            if (enrollmentsRef.current.some((e) => e.courseId === info.course.id)) return false;
+            return !enrollmentsRef.current.some((e) => {
+              const ex = findSection(e.sectionId);
+              return ex ? hasTimeOverlap(ex.section, info.section) : false;
+            });
+          });
+          if (miracleId) {
+            const info = findSection(miracleId)!;
+            const curCnt = enrolledCountsRef.current[miracleId] ?? info.section.initialEnrolled;
+            const effCap = getEffectiveCapacity(info.section, capacityOverridesRef.current);
+            const nextCnt = Math.min(effCap, curCnt + 1);
+            enrolledCountsRef.current = { ...enrolledCountsRef.current, [miracleId]: nextCnt };
+            setEnrolledCounts((prev) => ({ ...prev, [miracleId]: nextCnt }));
+            const nextEnrollments: Enrollment[] = [
+              ...enrollmentsRef.current,
+              {
+                sectionId: miracleId,
+                courseId: info.course.id,
+                status: 'enrolled',
+                round: 'story_2045_crash',
+              },
+            ];
+            enrollmentsRef.current = nextEnrollments;
+            setEnrollments(nextEnrollments);
+            crashNightGrabsRef.current += 1;
+            setScriptRunStats((prev) => ({
+              ...prev,
+              ok: prev.ok + 1,
+              total: prev.total + 1,
+            }));
+            setStats((s) => ({
+              ...s,
+              crashNightGrabs: (s.crashNightGrabs ?? 0) + 1,
+              scriptSuccesses: (s.scriptSuccesses ?? 0) + 1,
+            }));
+            playSuccess();
+            pushScriptLog(
+              'ok',
+              `${proxyTag}[200] [奇迹] 28日晚炸服间隙异常抢入 -> ${info.course.name}（${info.section.teacher}）`
+            );
+            logConsole(
+              'warn',
+              `[脚本奇迹] 20:45 炸服间隙抢入：${info.course.name}（${info.section.teacher}）`
+            );
+            pushPeerMessage(
+              '卧槽真有人在20:45炸服抢进去了？！建议立刻回滚！！',
+              { peerIdx: 4 }
+            );
+            return;
+          }
+        }
         setScriptRunStats((prev) => ({
           ...prev,
           timeout: prev.timeout + 1,
@@ -1885,6 +2135,71 @@ export default function App() {
     const targetTab: 'xuanke' | 'xuanke2' = activeTabRef.current === 'xuanke2' ? 'xuanke2' : 'xuanke';
 
     if (action === 'select') {
+      if (crashSecondsRef.current >= 5 && sectionId && crashNightGrabsRef.current === 0) {
+        const info = findSection(sectionId);
+        const eligible =
+          info &&
+          !hiddenFullSectionsRef.current.has(info.section.id) &&
+          !enrollmentsRef.current.some((e) => e.courseId === info.course.id) &&
+          !enrollmentsRef.current.some((e) => {
+            const ex = findSection(e.sectionId);
+            return ex ? hasTimeOverlap(ex.section, info.section) : false;
+          });
+        if (eligible && Math.random() < 0.1) {
+          setTabChaos({ type: 'ajax_loading', message: '正在选课，请稍候...' }, targetTab);
+          const delay = 3800 + Math.random() * 1700;
+          window.setTimeout(() => {
+            if (phaseGenRef.current !== gen || crashReqGenRef.current !== reqGen) return;
+            const latestAlready =
+              crashNightGrabsRef.current > 0 ||
+              enrollmentsRef.current.some((e) => e.courseId === info.course.id) ||
+              enrollmentsRef.current.some((e) => {
+                const ex = findSection(e.sectionId);
+                return ex ? hasTimeOverlap(ex.section, info.section) : false;
+              });
+            if (latestAlready) {
+              logNetwork('POST', '/xsxk/zzxkyzb_xkBcZy.html', 504, 'Gateway Time-out', delay);
+              setTabChaos({ type: 'none' });
+              setToast({ type: 'error', text: '选课失败：服务器响应超时 (504)' });
+              return;
+            }
+            const curCnt = enrolledCountsRef.current[info.section.id] ?? info.section.initialEnrolled;
+            const effCap = getEffectiveCapacity(info.section, capacityOverridesRef.current);
+            const nextCnt = Math.min(effCap, curCnt + 1);
+            enrolledCountsRef.current = { ...enrolledCountsRef.current, [info.section.id]: nextCnt };
+            setEnrolledCounts((prev) => ({ ...prev, [info.section.id]: nextCnt }));
+            const nextEnrollments: Enrollment[] = [
+              ...enrollmentsRef.current,
+              {
+                sectionId: info.section.id,
+                courseId: info.course.id,
+                status: 'enrolled',
+                round: 'story_2045_crash',
+              },
+            ];
+            enrollmentsRef.current = nextEnrollments;
+            setEnrollments(nextEnrollments);
+            crashNightGrabsRef.current += 1;
+            setStats((s) => ({ ...s, crashNightGrabs: (s.crashNightGrabs ?? 0) + 1 }));
+            setTabChaos({ type: 'none' });
+            playSuccess();
+            logNetwork('POST', '/xsxk/zzxkyzb_xkBcZy.html', 200, 'OK (miracle)', delay);
+            logConsole(
+              'warn',
+              `[奇迹] 20:45 炸服间隙抢入：${info.course.name}（${info.section.teacher}）`
+            );
+            setToast({
+              type: 'success',
+              text: `奇迹！你在 20:45 炸服间隙居然成功抢进了【${info.course.name}（${info.section.teacher}）】！（极少数成功记录）`,
+            });
+            pushPeerMessage(
+              '卧槽真有人在20:45炸服抢进去了？！建议立刻回滚！！',
+              { peerIdx: 4 }
+            );
+          }, delay);
+          return;
+        }
+      }
       const r = Math.random();
       if (r < 0.25) {
         setPortalFrozen(true);
@@ -2497,7 +2812,7 @@ export default function App() {
       case 'story_re_haixuan_1':
         return { date: '2026/12/29', time: '18:18' };
       case 'story_re_haixuan_2':
-        return { date: '2026/12/30', time: '18:12' };
+        return { date: '2026/12/30', time: jwcReplyDelivered ? '19:31' : '18:12' };
       case 'story_final_grab':
         return { date: '2026/12/31', time: formatClockSec(20 * 3600 + 45 * 60, finalGrabSeconds) };
       case 'speedrun_countdown':
@@ -2706,6 +3021,13 @@ export default function App() {
   );
 
   const dropInfo = dropTargetId ? findSection(dropTargetId) : null;
+  const mailUnread = emails.filter((e) => e.unread).length;
+  const canSendFeedback =
+    mode === 'story' &&
+    !jwcReplyDelivered &&
+    (phase === 'story_repair_window' ||
+      phase === 'story_re_haixuan_1' ||
+      phase === 'story_re_haixuan_2');
 
   return (
     <div className="desktop-shell">
@@ -2834,6 +3156,7 @@ export default function App() {
         openWindows={openWindows}
         onToggleWindow={toggleWindow}
         chatUnread={chatUnread}
+        mailUnread={mailUnread}
         scriptRunning={scriptRunning}
         goalPassed={goalId !== 'free' && evaluateChallengeGoal(goalId, enrollments, COURSES).passed}
         actionLabel={tbAction.label}
@@ -2841,10 +3164,14 @@ export default function App() {
         notifications={notifications}
         onNotificationClick={(target) => {
           setSysToast(null);
-          if (chaosRef.current.type !== 'wifi_drop') setTabChaos({ type: 'none' });
           if (target) {
+            if (chaosRef.current.type !== 'wifi_drop' && chaosRef.current.type !== 'rate_limit') {
+              setTabChaos({ type: 'none' });
+            }
             setActiveTab(target);
             if (target === 'jwc') setJwcUnread(false);
+          } else {
+            openFloatingWindow('mail');
           }
           setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
         }}
@@ -2875,6 +3202,7 @@ export default function App() {
           enrolledCounts={enrolledCounts}
           capacityOverrides={capacityOverrides}
           enrolledCourseIds={new Set(enrollments.map((e) => e.courseId))}
+          jwcReplyDelivered={jwcReplyDelivered}
           onSendMessage={handleSendChatMessage}
           onJumpToPortal={(secId) => {
             setActiveTab(
@@ -2914,6 +3242,19 @@ export default function App() {
           onClose={() => setOpenWindows((prev) => ({ ...prev, notepad: false }))}
           zIndex={620 + windowOrder.indexOf('notepad') * 10}
           onFocus={() => focusWindow('notepad')}
+        />
+      )}
+
+      {openWindows.mail && (
+        <MailClientWindow
+          emails={emails}
+          canSendFeedback={canSendFeedback}
+          feedbackSent={feedbackEmailSent}
+          onSelectEmail={handleSelectEmail}
+          onSendFeedback={handleSendFeedbackEmail}
+          onClose={() => setOpenWindows((prev) => ({ ...prev, mail: false }))}
+          zIndex={620 + windowOrder.indexOf('mail') * 10}
+          onFocus={() => focusWindow('mail')}
         />
       )}
 
@@ -3010,20 +3351,34 @@ export default function App() {
           role="button"
           tabIndex={0}
           onClick={() => {
+            const targetWin = sysToast.targetWindow;
             const target = sysToast.targetTab ?? 'jwc';
             setSysToast(null);
-            if (chaosRef.current.type !== 'wifi_drop') setTabChaos({ type: 'none' });
-            setActiveTab(target);
-            if (target === 'jwc') setJwcUnread(false);
+            if (targetWin) {
+              openFloatingWindow(targetWin);
+            } else {
+              if (chaosRef.current.type !== 'wifi_drop' && chaosRef.current.type !== 'rate_limit') {
+                setTabChaos({ type: 'none' });
+              }
+              setActiveTab(target);
+              if (target === 'jwc') setJwcUnread(false);
+            }
             setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
           }}
           onKeyDown={(e) => {
             if (e.key === 'Enter' || e.key === ' ') {
+              const targetWin = sysToast.targetWindow;
               const target = sysToast.targetTab ?? 'jwc';
               setSysToast(null);
-              if (chaosRef.current.type !== 'wifi_drop') setTabChaos({ type: 'none' });
-              setActiveTab(target);
-              if (target === 'jwc') setJwcUnread(false);
+              if (targetWin) {
+                openFloatingWindow(targetWin);
+              } else {
+                if (chaosRef.current.type !== 'wifi_drop' && chaosRef.current.type !== 'rate_limit') {
+                  setTabChaos({ type: 'none' });
+                }
+                setActiveTab(target);
+                if (target === 'jwc') setJwcUnread(false);
+              }
               setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
             }
           }}

@@ -1,4 +1,4 @@
-import { ReviewComment, RoundPhase, SavedSessionState } from '../types';
+import { EmailItem, ReviewComment, RoundPhase, SavedSessionState } from '../types';
 
 const SAVE_KEY = 'sjtu-xuanke-save-v1';
 const COMMUNITY_KEY = 'sjtu-xuanke-community-v1';
@@ -26,6 +26,25 @@ function getSafeStorage(): Storage | null {
   } catch {
     return null;
   }
+}
+
+function isValidEmailItem(x: unknown): x is EmailItem {
+  if (!x || typeof x !== 'object') return false;
+  const obj = x as Partial<EmailItem>;
+  return (
+    typeof obj.id === 'string' &&
+    (obj.folder === 'inbox' || obj.folder === 'sent') &&
+    typeof obj.subject === 'string' &&
+    typeof obj.fromName === 'string' &&
+    typeof obj.fromEmail === 'string' &&
+    typeof obj.toDisplay === 'string' &&
+    typeof obj.timeText === 'string' &&
+    Array.isArray(obj.paragraphs) &&
+    obj.paragraphs.every((p) => typeof p === 'string') &&
+    (obj.closingQuote === undefined || typeof obj.closingQuote === 'string') &&
+    typeof obj.unread === 'boolean' &&
+    (obj.isOfficialJwcReply === undefined || typeof obj.isOfficialJwcReply === 'boolean')
+  );
 }
 
 export function saveSession(state: SavedSessionState): boolean {
@@ -111,12 +130,18 @@ export function loadSession(): SavedSessionState | null {
         caughtByWaf: Boolean(parsed.stats.caughtByWaf),
         snipedFromChat: typeof parsed.stats.snipedFromChat === 'number' ? parsed.stats.snipedFromChat : 0,
         wifiRecovered: typeof parsed.stats.wifiRecovered === 'number' ? parsed.stats.wifiRecovered : 0,
+        crashNightGrabs: typeof parsed.stats.crashNightGrabs === 'number' ? parsed.stats.crashNightGrabs : 0,
+        feedbackEmailSent: Boolean(parsed.stats.feedbackEmailSent),
+        jwcReplyReceived: Boolean(parsed.stats.jwcReplyReceived),
       },
       jwcActIndex: typeof parsed.jwcActIndex === 'number' ? parsed.jwcActIndex : 1,
       adjustNoticePublished: Boolean(parsed.adjustNoticePublished),
       crashNoticePublished: Boolean(parsed.crashNoticePublished),
       crashSeconds: typeof parsed.crashSeconds === 'number' ? parsed.crashSeconds : 0,
       speedrunTimeLeft: typeof parsed.speedrunTimeLeft === 'number' ? parsed.speedrunTimeLeft : null,
+      emails: Array.isArray(parsed.emails) ? parsed.emails.filter(isValidEmailItem) : undefined,
+      feedbackEmailSent: Boolean(parsed.feedbackEmailSent),
+      jwcReplyDelivered: Boolean(parsed.jwcReplyDelivered),
     };
   } catch {
     return null;

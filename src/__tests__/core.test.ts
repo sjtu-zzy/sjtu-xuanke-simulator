@@ -33,6 +33,11 @@ import {
   recordRunToCollection,
 } from '../utils/collection';
 import { isSoundMuted, playClick, playSuccess, setSoundMuted } from '../utils/sound';
+import {
+  createInitialEmails,
+  createJwcReplyEmail,
+  createPlayerFeedbackEmail,
+} from '../data/emails';
 import { Section } from '../types';
 
 const makeSec = (id: string, day: number, start: number, end: number, weeks: string): Section => ({
@@ -656,8 +661,8 @@ describe('campus events, collection, and sound', () => {
   });
 
   it('unlocks 热点续命战士 title and keeps catalogs complete', () => {
-    expect(ALL_ENDINGS_CATALOG.length).toBe(8);
-    expect(ALL_TITLES_CATALOG.length).toBe(12);
+    expect(ALL_ENDINGS_CATALOG.length).toBe(9);
+    expect(ALL_TITLES_CATALOG.length).toBe(15);
     const res = evaluateEndingAndTitles({
       mode: 'story',
       role: 'manual',
@@ -684,5 +689,206 @@ describe('campus events, collection, and sound', () => {
     expect(isSoundMuted()).toBe(false);
     expect(() => playClick()).not.toThrow();
     expect(() => playSuccess()).not.toThrow();
+  });
+});
+
+describe('mail storyline and crash-night ending', () => {
+  it('builds initial, feedback, and 12/30 19:31 JWC reply emails with strict branding', () => {
+    const profile = { name: '张三', studentId: '114514' };
+    const initial = createInitialEmails(profile);
+    expect(initial.length).toBe(1);
+    expect(initial[0].id).toBe('mail-welcome');
+    expect(initial[0].unread).toBe(false);
+    expect(initial[0].toDisplay).toContain('114514@sjtu.edu.cn');
+
+    const sent = createPlayerFeedbackEmail(profile, 'rollback', '2026年12月29日 下午 4:10');
+    expect(sent.folder).toBe('sent');
+    expect(sent.id).toBe('mail-player-feedback');
+    expect(sent.toDisplay).toBe('教务处选课反馈组 <jwc-xk@sjtu.edu.cn>');
+
+    const directReply = createJwcReplyEmail(profile, {
+      directReply: true,
+      hadCrashNightGrab: true,
+      isScripter: true,
+    });
+    expect(directReply.id).toBe('mail-jwc-reply-1230');
+    expect(directReply.folder).toBe('inbox');
+    expect(directReply.unread).toBe(true);
+    expect(directReply.isOfficialJwcReply).toBe(true);
+    expect(directReply.subject.startsWith('Re: ')).toBe(true);
+    expect(directReply.fromName).toBe('教务处选课反馈组');
+    expect(directReply.fromEmail).toBe('jwc-xk@sjtu.edu.cn');
+    expect(directReply.timeText).toBe('2026年12月30日 下午 7:31');
+    expect(directReply.closingQuote).toBe('祝一切顺利！');
+
+    const forwardedReply = createJwcReplyEmail(profile, {
+      directReply: false,
+      hadCrashNightGrab: false,
+      isScripter: false,
+    });
+    expect(forwardedReply.subject.startsWith('Fw: Re: ')).toBe(true);
+    expect(forwardedReply.fromEmail).toBe('classmate@sjtu.edu.cn');
+    expect(forwardedReply.timeText).toBe('2026年12月30日 下午 7:31');
+    expect(forwardedReply.closingQuote).toBe('祝一切顺利！');
+
+    const allText = JSON.stringify([initial, sent, directReply, forwardedReply]);
+    expect(allText).toContain('海上浇透大学');
+    expect(allText).toContain('祝一切顺利！');
+    expect(allText).not.toContain('上海交通大学');
+    expect(allText).not.toContain('peiranhu');
+    expect(allText).not.toContain('525010910001');
+  });
+
+  it('unlocks evidence_insufficient ending and new meme titles with correct priority', () => {
+    const manualCrashGrab = evaluateEndingAndTitles({
+      mode: 'story',
+      role: 'manual',
+      goalId: 'free',
+      enrollments: [],
+      stats: {
+        startTime: 0,
+        endTime: 1000,
+        crashCount: 6,
+        kickoutCount: 0,
+        rateLimitCount: 0,
+        lotteryWon: 0,
+        lotteryLost: 0,
+        droppedCount: 0,
+        crashNightGrabs: 1,
+        feedbackEmailSent: true,
+        jwcReplyReceived: true,
+      },
+      courses: COURSES,
+    });
+    expect(manualCrashGrab.ending.id).toBe('evidence_insufficient');
+    expect(manualCrashGrab.ending.subtitle).toContain('炸服炼狱');
+    expect(manualCrashGrab.titles).toContain('极少数成功记录');
+    expect(manualCrashGrab.titles).toContain('热心建言人');
+    expect(manualCrashGrab.titles).toContain('祝一切顺利');
+
+    const scripterCrashGrab = evaluateEndingAndTitles({
+      mode: 'story',
+      role: 'scripter',
+      goalId: 'free',
+      enrollments: [],
+      stats: {
+        startTime: 0,
+        endTime: 1000,
+        crashCount: 3,
+        kickoutCount: 0,
+        rateLimitCount: 0,
+        lotteryWon: 0,
+        lotteryLost: 0,
+        droppedCount: 0,
+        serverMeltdowns: 2,
+        crashNightGrabs: 1,
+      },
+      courses: COURSES,
+      acceptedWafInterview: false,
+    });
+    expect(scripterCrashGrab.ending.id).toBe('evidence_insufficient');
+    expect(scripterCrashGrab.ending.subtitle).toContain('现有证据和技术手段');
+
+    const wafBeatsEvidence = evaluateEndingAndTitles({
+      mode: 'story',
+      role: 'scripter',
+      goalId: 'free',
+      enrollments: [],
+      stats: {
+        startTime: 0,
+        endTime: 1000,
+        crashCount: 3,
+        kickoutCount: 0,
+        rateLimitCount: 0,
+        lotteryWon: 0,
+        lotteryLost: 0,
+        droppedCount: 0,
+        caughtByWaf: true,
+        crashNightGrabs: 1,
+      },
+      courses: COURSES,
+      acceptedWafInterview: true,
+    });
+    expect(wafBeatsEvidence.ending.id).toBe('waf_arrest');
+  });
+
+  it('round-trips emails, feedbackEmailSent, jwcReplyDelivered, and crashNightGrabs via storage', () => {
+    const store = new Map<string, string>();
+    const prevWindow = (globalThis as { window?: unknown }).window;
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: {
+        localStorage: {
+          getItem: (k: string) => store.get(k) ?? null,
+          setItem: (k: string, v: string) => {
+            store.set(k, v);
+          },
+          removeItem: (k: string) => {
+            store.delete(k);
+          },
+        },
+      },
+    });
+    try {
+      const profile = { name: '张三', studentId: '114514' };
+      const emails = [
+        createJwcReplyEmail(profile, {
+          directReply: true,
+          hadCrashNightGrab: true,
+          isScripter: false,
+        }),
+        createPlayerFeedbackEmail(profile, 'script_check', '2026年12月29日 下午 6:18'),
+        ...createInitialEmails(profile),
+      ];
+      saveSession({
+        version: 1,
+        savedAt: Date.now(),
+        mode: 'story',
+        lagLevel: 1,
+        role: 'manual',
+        goalId: 'free',
+        profile,
+        enableTutorial: false,
+        phase: 'story_re_haixuan_2',
+        enrolledCounts: {},
+        hiddenFullSectionIds: [],
+        enrollments: [],
+        stats: {
+          startTime: 1,
+          endTime: 1,
+          crashCount: 2,
+          kickoutCount: 0,
+          rateLimitCount: 0,
+          lotteryWon: 0,
+          lotteryLost: 0,
+          droppedCount: 0,
+          crashNightGrabs: 1,
+          feedbackEmailSent: true,
+          jwcReplyReceived: true,
+        },
+        jwcActIndex: 4,
+        adjustNoticePublished: true,
+        crashNoticePublished: true,
+        crashSeconds: 90,
+        speedrunTimeLeft: null,
+        emails,
+        feedbackEmailSent: true,
+        jwcReplyDelivered: true,
+      });
+      const loaded = loadSession();
+      expect(loaded?.emails?.length).toBe(3);
+      expect(loaded?.emails?.[0].id).toBe('mail-jwc-reply-1230');
+      expect(loaded?.emails?.[0].closingQuote).toBe('祝一切顺利！');
+      expect(loaded?.feedbackEmailSent).toBe(true);
+      expect(loaded?.jwcReplyDelivered).toBe(true);
+      expect(loaded?.stats.crashNightGrabs).toBe(1);
+      expect(loaded?.stats.feedbackEmailSent).toBe(true);
+      expect(loaded?.stats.jwcReplyReceived).toBe(true);
+    } finally {
+      Object.defineProperty(globalThis, 'window', {
+        configurable: true,
+        value: prevWindow,
+      });
+    }
   });
 });

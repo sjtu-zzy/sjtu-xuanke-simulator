@@ -134,6 +134,24 @@ export type RoundPhase =
 
 export type BrowserTabId = 'xuanke' | 'xuanke2' | 'community' | 'jwc';
 
+export type DesktopWindowId = 'chat' | 'notepad' | 'script' | 'mail';
+
+export type EmailFeedbackTone = 'rollback' | 'script_check' | 'fairness';
+
+export interface EmailItem {
+  id: string;
+  folder: 'inbox' | 'sent';
+  subject: string;
+  fromName: string;
+  fromEmail: string;
+  toDisplay: string;
+  timeText: string;
+  paragraphs: string[];
+  closingQuote?: string;
+  unread: boolean;
+  isOfficialJwcReply?: boolean;
+}
+
 export interface StudentProfile {
   name: string;
   studentId: string;
@@ -215,6 +233,9 @@ export interface SavedSessionState {
   crashNoticePublished: boolean;
   crashSeconds: number;
   speedrunTimeLeft: number | null;
+  emails?: EmailItem[];
+  feedbackEmailSent?: boolean;
+  jwcReplyDelivered?: boolean;
 }
 
 export interface GameStats {
@@ -232,4 +253,7 @@ export interface GameStats {
   caughtByWaf?: boolean;
   snipedFromChat?: number;
   wifiRecovered?: number;
+  crashNightGrabs?: number;
+  feedbackEmailSent?: boolean;
+  jwcReplyReceived?: boolean;
 }
