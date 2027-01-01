@@ -282,6 +282,7 @@ select {
 .chrome-favicon.sjtu { background: #a6192e; }
 .chrome-favicon.plus { background: #2563eb; }
 .chrome-favicon.jwc { background: #8b1e24; }
+.chrome-favicon.sy { background: #0284c7; }
 
 .chrome-tab-dot {
   width: 7px;
@@ -5402,4 +5403,655 @@ select {
   font-weight: 700;
   font-size: 13px;
   user-select: none;
+}
+
+/* ================= Shuiyuan Forum Tab (水源社区 #546325) ================= */
+.sy-page {
+  min-height: 100%;
+  background: #f4f6f8;
+  color: #1f2937;
+  padding-bottom: 36px;
+}
+
+.sy-nav {
+  background: #fff;
+  border-bottom: 1px solid #e2e8f0;
+  position: sticky;
+  top: 0;
+  z-index: 10;
+}
+
+.sy-nav-inner {
+  max-width: 860px;
+  margin: 0 auto;
+  height: 48px;
+  padding: 0 18px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.sy-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+}
+
+.sy-logo-badge {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  background: #0284c7;
+  color: #fff;
+  font-weight: 800;
+  font-size: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sy-brand-name {
+  font-size: 15px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.sy-nav-crumb {
+  font-size: 12.5px;
+  color: #64748b;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sy-tag-pill {
+  margin-left: auto;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #0369a1;
+  background: #e0f2fe;
+  padding: 2px 9px;
+  border-radius: 99px;
+  white-space: nowrap;
+}
+
+.sy-tag-pill.light {
+  margin-left: 0;
+  background: #f1f5f9;
+  color: #475569;
+  border: 1px solid #e2e8f0;
+}
+
+.sy-container {
+  max-width: 860px;
+  margin: 16px auto 0;
+  padding: 0 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sy-topic-hdr {
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sy-topic-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sy-topic-title {
+  margin: 0;
+  font-size: 21px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.sy-topic-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sy-cat-chip {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #0f172a;
+  background: #e2e8f0;
+  padding: 2px 8px;
+  border-radius: 4px;
+}
+
+.sy-stats-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px solid #f1f5f9;
+}
+
+.sy-stats-metrics {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 12.5px;
+  color: #64748b;
+}
+
+.sy-stats-metrics strong {
+  color: #0f172a;
+  font-size: 13.5px;
+}
+
+.sy-filter-pills {
+  display: inline-flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.sy-filter-btn {
+  border: 1px solid #cbd5e1;
+  background: #fff;
+  color: #334155;
+  border-radius: 99px;
+  padding: 4px 11px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.sy-filter-btn:hover {
+  background: #f8fafc;
+}
+
+.sy-filter-btn.active {
+  background: #0284c7;
+  border-color: #0284c7;
+  color: #fff;
+  font-weight: 600;
+}
+
+.sy-live-banner {
+  background: #f0f9ff;
+  border: 1px solid #bae6fd;
+  color: #0369a1;
+  font-size: 12px;
+  padding: 7px 11px;
+  border-radius: 6px;
+}
+
+.sy-post-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sy-empty {
+  background: #fff;
+  border: 1px dashed #cbd5e1;
+  border-radius: 8px;
+  padding: 28px;
+  text-align: center;
+  color: #64748b;
+}
+
+.sy-post-card {
+  display: flex;
+  gap: 14px;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 14px 18px;
+}
+
+.sy-post-solved {
+  border-color: #22c55e;
+  border-left: 4px solid #16a34a;
+  background: #f0fdf4;
+}
+
+.sy-post-user {
+  border-color: #7dd3fc;
+  background: #f8fcff;
+}
+
+.sy-post-avatar-col {
+  flex-shrink: 0;
+}
+
+.sy-avatar {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sy-post-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.sy-post-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.sy-post-author {
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.sy-badge {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+
+.sy-badge.op {
+  background: #e0f2fe;
+  color: #0369a1;
+}
+
+.sy-badge.role {
+  background: #f1f5f9;
+  color: #475569;
+}
+
+.sy-badge.me {
+  background: #0284c7;
+  color: #fff;
+}
+
+.sy-badge.hot {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.sy-badge.solved {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.sy-post-time {
+  color: #94a3b8;
+  font-size: 11.5px;
+}
+
+.sy-post-floor {
+  margin-left: auto;
+  color: #64748b;
+  font-family: ui-monospace, monospace;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.sy-quote {
+  margin: 0;
+  padding: 7px 10px;
+  background: #f1f5f9;
+  border-left: 3px solid #94a3b8;
+  border-radius: 0 4px 4px 0;
+  font-size: 12px;
+  color: #475569;
+  line-height: 1.5;
+}
+
+.sy-quote-author {
+  font-weight: 600;
+  color: #334155;
+}
+
+.sy-post-content {
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: #1f2937;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.sy-post-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.sy-react-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  color: #475569;
+  border-radius: 99px;
+  padding: 3px 10px;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.sy-react-btn:hover {
+  background: #eef2f7;
+}
+
+.sy-react-btn.active-like {
+  border-color: #fda4af;
+  background: #fff1f2;
+  color: #be123c;
+  font-weight: 600;
+}
+
+.sy-react-btn.active-potato {
+  border-color: #fcd34d;
+  background: #fffbeb;
+  color: #b45309;
+  font-weight: 600;
+}
+
+.sy-react-cnt {
+  font-variant-numeric: tabular-nums;
+}
+
+.sy-composer {
+  background: #fff;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sy-composer-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.sy-composer-as {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: #64748b;
+}
+
+.sy-composer-input {
+  width: 100%;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 13px;
+  font-family: inherit;
+  resize: vertical;
+  outline: none;
+}
+
+.sy-composer-input:focus {
+  border-color: #0284c7;
+  box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.14);
+}
+
+.sy-composer-ftr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sy-composer-hint {
+  font-size: 11.5px;
+  color: #94a3b8;
+}
+
+.sy-submit-btn {
+  border: 0;
+  background: #0284c7;
+  color: #fff;
+  border-radius: 6px;
+  padding: 6px 16px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sy-submit-btn:hover:not(:disabled) {
+  background: #0369a1;
+}
+
+.sy-submit-btn:disabled {
+  background: #94a3b8;
+  cursor: not-allowed;
+}
+
+/* ================= 12/31 Degraded 3-Button Portal Home ================= */
+.deg-shell {
+  min-height: 100%;
+  background: #fff;
+  display: flex;
+  flex-direction: column;
+}
+
+.deg-main {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 36px 20px 60px;
+}
+
+.deg-card {
+  width: 100%;
+  max-width: 680px;
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  padding: 32px 28px;
+  text-align: center;
+  box-shadow: 0 6px 24px rgba(15, 23, 42, 0.05);
+}
+
+.deg-notice {
+  margin: 0 0 28px;
+  font-size: 13px;
+  color: #6b7280;
+  background: #f9fafb;
+  border: 1px solid #e5e7eb;
+  border-radius: 99px;
+  display: inline-block;
+  padding: 5px 16px;
+}
+
+.deg-btn-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 36px;
+  flex-wrap: wrap;
+}
+
+.deg-circle-btn {
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 6px;
+  color: #1f2937;
+  transition: transform 0.14s ease;
+}
+
+.deg-circle-btn:hover {
+  transform: translateY(-2px);
+}
+
+.deg-circle-icon {
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  background: #f3f4f6;
+  border: 2px solid #d1d5db;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 36px;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.07);
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.deg-circle-btn:hover .deg-circle-icon {
+  border-color: #9ca3af;
+  background: #e5e7eb;
+}
+
+.deg-circle-btn.primary .deg-circle-icon {
+  background: #fef2f2;
+  border-color: #a6192e;
+  box-shadow: 0 8px 20px rgba(166, 25, 46, 0.18);
+}
+
+.deg-circle-btn.primary:hover .deg-circle-icon {
+  background: #fee2e2;
+}
+
+.deg-circle-btn.checked .deg-circle-icon {
+  background: #eff6ff;
+  border-color: #2563eb;
+}
+
+.deg-circle-label {
+  font-size: 14px;
+  font-weight: 700;
+  color: #1f2937;
+}
+
+.deg-circle-btn.primary .deg-circle-label {
+  color: #a6192e;
+}
+
+.deg-status-banner {
+  margin-top: 24px;
+  padding: 10px 14px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-radius: 6px;
+  font-size: 13px;
+  color: #1e40af;
+}
+
+/* ================= Zhengfang JS-1 Error Dialog ================= */
+.js1-box {
+  width: 100%;
+  max-width: 390px;
+  background: #fff;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+  overflow: hidden;
+}
+
+.js1-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  background: #f5f5f5;
+  border-bottom: 1px solid #e5e7eb;
+  font-size: 14px;
+  color: #333;
+}
+
+.js1-close {
+  border: 0;
+  background: transparent;
+  font-size: 18px;
+  color: #6b7280;
+  cursor: pointer;
+  line-height: 1;
+}
+
+.js1-body {
+  padding: 20px 16px;
+  font-size: 13.5px;
+  color: #1f2937;
+  line-height: 1.6;
+}
+
+.js1-ftr {
+  display: flex;
+  justify-content: flex-end;
+  padding: 10px 14px;
+  border-top: 1px solid #e5e7eb;
+  background: #fafafa;
+}
+
+/* ================= Shuiyuan & Degraded Home Mobile Rules ================= */
+@media (max-width: 768px) {
+  .sy-container {
+    padding: 0 8px;
+  }
+
+  .sy-topic-hdr {
+    padding: 12px 14px;
+  }
+
+  .sy-topic-title {
+    font-size: 18px;
+  }
+
+  .sy-post-card {
+    padding: 12px;
+    gap: 10px;
+  }
+
+  .sy-avatar {
+    width: 32px;
+    height: 32px;
+    font-size: 12px;
+  }
+
+  .sy-nav-crumb {
+    display: none;
+  }
+
+  .deg-card {
+    padding: 24px 16px;
+  }
+
+  .deg-btn-row {
+    gap: 20px;
+  }
+
+  .deg-circle-icon {
+    width: 80px;
+    height: 80px;
+    font-size: 30px;
+  }
 }

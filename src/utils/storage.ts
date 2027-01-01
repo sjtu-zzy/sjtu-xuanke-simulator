@@ -1,7 +1,8 @@
-import { EmailItem, ReviewComment, RoundPhase, SavedSessionState } from '../types';
+import { EmailItem, ReviewComment, RoundPhase, SavedSessionState, ShuiyuanPost } from '../types';
 
 const SAVE_KEY = 'sjtu-xuanke-save-v1';
 const COMMUNITY_KEY = 'sjtu-xuanke-community-v1';
+const SHUIYUAN_KEY = 'sjtu-xuanke-shuiyuan-v1';
 
 const VALID_PHASES: RoundPhase[] = [
   'story_haixuan',
@@ -135,6 +136,10 @@ export function loadSession(): SavedSessionState | null {
         feedbackEmailSent: Boolean(parsed.stats.feedbackEmailSent),
         jwcReplyReceived: Boolean(parsed.stats.jwcReplyReceived),
         witnessedMigration: Boolean(parsed.stats.witnessedMigration),
+        js1Errors: typeof parsed.stats.js1Errors === 'number' ? parsed.stats.js1Errors : 0,
+        err503Count: typeof parsed.stats.err503Count === 'number' ? parsed.stats.err503Count : 0,
+        batchDropSnipes: typeof parsed.stats.batchDropSnipes === 'number' ? parsed.stats.batchDropSnipes : 0,
+        shuiyuanInteracted: Boolean(parsed.stats.shuiyuanInteracted),
       },
       jwcActIndex: typeof parsed.jwcActIndex === 'number' ? parsed.jwcActIndex : 1,
       adjustNoticePublished: Boolean(parsed.adjustNoticePublished),
@@ -145,6 +150,7 @@ export function loadSession(): SavedSessionState | null {
       feedbackEmailSent: Boolean(parsed.feedbackEmailSent),
       jwcReplyDelivered: Boolean(parsed.jwcReplyDelivered),
       migrationStage: parsed.migrationStage === 'post_zero' ? 'post_zero' : 'migrating',
+      nyDegradedEntered: Boolean(parsed.nyDegradedEntered),
     };
   } catch {
     return null;
@@ -196,6 +202,69 @@ export function saveCommunityState(state: CommunityLocalState): void {
   if (!storage) return;
   try {
     storage.setItem(COMMUNITY_KEY, JSON.stringify(state));
+  } catch {
+    // ignore quota errors
+  }
+}
+
+export interface ShuiyuanLocalState {
+  likedIds: string[];
+  potatoIds: string[];
+  userPosts: ShuiyuanPost[];
+}
+
+function isValidShuiyuanPost(x: unknown): x is ShuiyuanPost {
+  if (!x || typeof x !== 'object') return false;
+  const obj = x as Partial<ShuiyuanPost>;
+  return (
+    typeof obj.id === 'string' &&
+    typeof obj.floor === 'number' &&
+    typeof obj.author === 'string' &&
+    typeof obj.avatarText === 'string' &&
+    typeof obj.avatarColor === 'string' &&
+    typeof obj.timeText === 'string' &&
+    typeof obj.content === 'string' &&
+    typeof obj.baseLikes === 'number' &&
+    typeof obj.basePotatoes === 'number' &&
+    typeof obj.unlockStage === 'number' &&
+    (obj.badge === undefined || typeof obj.badge === 'string') &&
+    (obj.quote === undefined ||
+      (Boolean(obj.quote) &&
+        typeof obj.quote.author === 'string' &&
+        typeof obj.quote.text === 'string')) &&
+    (obj.isHot === undefined || typeof obj.isHot === 'boolean') &&
+    (obj.isSolved === undefined || typeof obj.isSolved === 'boolean') &&
+    (obj.isUser === undefined || typeof obj.isUser === 'boolean')
+  );
+}
+
+export function loadShuiyuanState(): ShuiyuanLocalState {
+  const storage = getSafeStorage();
+  if (!storage) return { likedIds: [], potatoIds: [], userPosts: [] };
+  try {
+    const raw = storage.getItem(SHUIYUAN_KEY);
+    if (!raw) return { likedIds: [], potatoIds: [], userPosts: [] };
+    const parsed = JSON.parse(raw) as Partial<ShuiyuanLocalState>;
+    const likedIds = Array.isArray(parsed?.likedIds)
+      ? parsed.likedIds.filter((x): x is string => typeof x === 'string')
+      : [];
+    const potatoIds = Array.isArray(parsed?.potatoIds)
+      ? parsed.potatoIds.filter((x): x is string => typeof x === 'string')
+      : [];
+    const userPosts = Array.isArray(parsed?.userPosts)
+      ? parsed.userPosts.filter(isValidShuiyuanPost)
+      : [];
+    return { likedIds, potatoIds, userPosts };
+  } catch {
+    return { likedIds: [], potatoIds: [], userPosts: [] };
+  }
+}
+
+export function saveShuiyuanState(state: ShuiyuanLocalState): void {
+  const storage = getSafeStorage();
+  if (!storage) return;
+  try {
+    storage.setItem(SHUIYUAN_KEY, JSON.stringify(state));
   } catch {
     // ignore quota errors
   }

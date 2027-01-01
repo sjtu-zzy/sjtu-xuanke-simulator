@@ -97,6 +97,10 @@ export const ALL_TITLES_CATALOG: TitleCatalogEntry[] = [
   { title: '热心建言人', hint: '通过交大邮箱致信教务处反馈28日晚异常抢选结果。' },
   { title: '祝一切顺利', hint: '收到并见证12/30 19:31教务处经典回复邮件「祝一切顺利！」。' },
   { title: '土豆迁移见证者', hint: '在12/31亲历「服务器正在迁移中」与全员 0/容量 禁选奇观。' },
+  { title: 'JS-1 受害者', hint: '在12/31跨年抢选中遭遇神秘「JS-1」校验报错。' },
+  { title: '503 课代表', hint: '遭遇 503 Service Temporarily Unavailable 报错。' },
+  { title: '跨年蹲放课人', hint: '在12/31「集中放课」波次中成功抢到释放名额。' },
+  { title: '水源吃瓜群众', hint: '前往水源社区围观热帖，完成点赞、扔土豆或回帖。' },
   { title: '佛系选课人', hint: '未触发任何其他玩梗称号时自动获得。' },
 ];
 
@@ -231,6 +235,10 @@ export function evaluateEndingAndTitles(params: {
   if (stats.feedbackEmailSent) titles.push('热心建言人');
   if (stats.jwcReplyReceived) titles.push('祝一切顺利');
   if (stats.witnessedMigration) titles.push('土豆迁移见证者');
+  if ((stats.js1Errors ?? 0) >= 1) titles.push('JS-1 受害者');
+  if ((stats.err503Count ?? 0) >= 1) titles.push('503 课代表');
+  if ((stats.batchDropSnipes ?? 0) >= 1) titles.push('跨年蹲放课人');
+  if (stats.shuiyuanInteracted) titles.push('水源吃瓜群众');
   if (titles.length === 0) titles.push('佛系选课人');
 
   return { ending, titles, goalResult };

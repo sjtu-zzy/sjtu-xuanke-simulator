@@ -9,6 +9,7 @@ import {
   StudentProfile,
 } from '../types';
 import { SelectedDrawer } from './SelectedDrawer';
+import { DEGRADED_AI_GHOST_COURSES } from '../data/shuiyuan';
 import { hasTimeOverlap } from '../utils/schedule';
 import { getEffectiveCapacity } from '../utils/campusEvents';
 
@@ -35,6 +36,8 @@ interface CoursePortalProps {
   toast: { type: 'info' | 'success' | 'error'; text: string } | null;
   crashPortalMode?: CrashPortalMode;
   migrationPostZero?: boolean;
+  showDegradedAiCourses?: boolean;
+  creditsGlitchZero?: boolean;
   portalFrozen?: boolean;
   ghostSectionId?: string | null;
   isBusy?: boolean;
@@ -73,6 +76,8 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
   toast,
   crashPortalMode = 'not_open',
   migrationPostZero = false,
+  showDegradedAiCourses = false,
+  creditsGlitchZero = false,
   portalFrozen = false,
   ghostSectionId = null,
   isBusy = false,
@@ -230,7 +235,7 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
   const visibleCourses = useMemo(() => {
     if (isEmptyTab) return [];
     const q = appliedQuery.trim().toLowerCase();
-    return courses
+    const baseCourses = courses
       .filter((c) => c.category === activeTab)
       .filter((c) => activeTab !== 'gened' || genEdFilter === 'all' || c.genEdModule === genEdFilter)
       .map((c) => {
@@ -268,6 +273,22 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
         return { ...c, sections: sortedSecs };
       })
       .filter((c) => c.sections.length > 0);
+
+    if (showDegradedAiCourses && activeTab === 'major') {
+      const ghostFiltered = DEGRADED_AI_GHOST_COURSES.map((c) => {
+        const secs = q
+          ? c.sections.filter((s) =>
+              `${c.code} ${c.name} ${s.teacher} ${s.sectionCode} ${c.college}`
+                .toLowerCase()
+                .includes(q)
+            )
+          : c.sections;
+        return { ...c, sections: secs };
+      }).filter((c) => c.sections.length > 0);
+      return [...baseCourses, ...ghostFiltered];
+    }
+
+    return baseCourses;
   }, [
     isEmptyTab,
     courses,
@@ -283,6 +304,7 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
     enrolledCounts,
     capacityOverrides,
     migrationPostZero,
+    showDegradedAiCourses,
     selectedSectionIds,
     selectedSections,
   ]);
@@ -389,7 +411,7 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
         <span>
           本学期选课要求：总学分最低 <strong>0</strong>，最高 <strong>50</strong>
           <span style={{ marginLeft: 16 }}>
-            本学期已选学分：<strong style={{ color: '#a6192e' }}>{totalCredits.toFixed(1)}</strong>
+            本学期已选学分：<strong style={{ color: '#a6192e' }}>{(creditsGlitchZero ? 0 : totalCredits).toFixed(1)}</strong>
           </span>
         </span>
       </div>
@@ -578,8 +600,11 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
           <div className="zf-empty-box">该类型无可选课程！</div>
         ) : (
           visibleCourses.map((course) => {
+            const isGhostAiCourse = course.id.startsWith('ai-ghost-');
             const isExpanded = expandedCourseId === course.id;
-            const courseEnrollment = enrollments.find((e) => e.courseId === course.id);
+            const courseEnrollment = isGhostAiCourse
+              ? undefined
+              : enrollments.find((e) => e.courseId === course.id);
             return (
               <div key={course.id} data-course-id={course.id} className="zf-course-panel">
                 <div className="zf-course-hdr" onClick={() => handleToggleCourse(course.id)}>
@@ -636,16 +661,29 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
                       </thead>
                       <tbody>
                         {course.sections.map((section) => {
-                          const enrolledNum =
-                            enrolledCounts[section.id] ?? section.initialEnrolled;
-                          const displayEnrolledNum = migrationPostZero ? 0 : enrolledNum;
-                          const effCap = getEffectiveCapacity(section, capacityOverrides);
-                          const isFull = displayEnrolledNum >= effCap;
-                          const enrollment = enrollments.find((e) => e.sectionId === section.id);
-                          const isGhost = !!ghostSectionId && ghostSectionId === section.id;
+                          const enrolledNum = isGhostAiCourse
+                            ? 0
+                            : enrolledCounts[section.id] ?? section.initialEnrolled;
+                          const displayEnrolledNum =
+                            migrationPostZero || isGhostAiCourse ? 0 : enrolledNum;
+                          const effCap = isGhostAiCourse
+                            ? section.capacity
+                            : getEffectiveCapacity(section, capacityOverrides);
+                          const isFull = !isGhostAiCourse && displayEnrolledNum >= effCap;
+                          const enrollment = isGhostAiCourse
+                            ? undefined
+                            : enrollments.find((e) => e.sectionId === section.id);
+                          const isGhost =
+                            !isGhostAiCourse &&
+                            !!ghostSectionId &&
+                            ghostSectionId === section.id;
                           const isEffectivelyPicked = !!enrollment || isGhost;
-                          const conflict = !isEffectivelyPicked && checkConflict(course.id, section);
+                          const conflict =
+                            !isGhostAiCourse &&
+                            !isEffectivelyPicked &&
+                            checkConflict(course.id, section);
                           const sameCoursePicked =
+                            !isGhostAiCourse &&
                             !isEffectivelyPicked &&
                             enrollments.some((e) => e.courseId === course.id);
 
@@ -677,7 +715,7 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
                               <td>{section.language}</td>
                               <td
                                 className={
-                                  migrationPostZero
+                                  migrationPostZero || isGhostAiCourse
                                     ? ''
                                     : displayEnrolledNum > effCap
                                     ? 'zf-cap-over'
@@ -689,7 +727,9 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
                                 {displayEnrolledNum}/{effCap}
                               </td>
                               <td style={{ textAlign: 'center' }}>
-                                {migrationPostZero ? (
+                                {isGhostAiCourse ? (
+                                  <span className="zf-op-text-banned">禁选</span>
+                                ) : migrationPostZero ? (
                                   enrollment ? (
                                     <span className="zf-op-text-enrolled">已选</span>
                                   ) : (
@@ -825,11 +865,14 @@ export const CoursePortal: React.FC<CoursePortalProps> = ({
                     <td>{detailTarget.course.property}</td>
                     <th>已选/容量</th>
                     <td>
-                      {migrationPostZero
+                      {migrationPostZero || detailTarget.course.id.startsWith('ai-ghost-')
                         ? 0
                         : enrolledCounts[detailTarget.section.id] ??
                           detailTarget.section.initialEnrolled}
-                      /{getEffectiveCapacity(detailTarget.section, capacityOverrides)}
+                      /
+                      {detailTarget.course.id.startsWith('ai-ghost-')
+                        ? detailTarget.section.capacity
+                        : getEffectiveCapacity(detailTarget.section, capacityOverrides)}
                     </td>
                   </tr>
                   <tr>

@@ -15,6 +15,11 @@ const JWC_REPLY_QUICK_REPLIES = [
   '现有证据不足以鉴别😂',
 ];
 
+const WAVE2_FINAL_QUICK_REPLIES = [
+  'JS-1 校验是啥鬼',
+  '快放课啊！！',
+];
+
 interface ChatGroupWindowProps {
   messages: ChatMessage[];
   courses: Course[];
@@ -23,6 +28,7 @@ interface ChatGroupWindowProps {
   enrolledCourseIds?: Set<string>;
   jwcReplyDelivered?: boolean;
   migrationStage?: 'none' | 'migrating' | 'post_zero';
+  isWave2Final?: boolean;
   onSendMessage: (text: string) => void;
   onJumpToPortal: (sectionId?: string) => void;
   onClose: () => void;
@@ -38,6 +44,7 @@ export const ChatGroupWindow: React.FC<ChatGroupWindowProps> = ({
   enrolledCourseIds,
   jwcReplyDelivered = false,
   migrationStage = 'none',
+  isWave2Final = false,
   onSendMessage,
   onJumpToPortal,
   onClose,
@@ -191,6 +198,7 @@ export const ChatGroupWindow: React.FC<ChatGroupWindowProps> = ({
 
       <div className="chat-quick-row">
         {[
+          ...(isWave2Final ? WAVE2_FINAL_QUICK_REPLIES : []),
           ...(migrationStage === 'migrating'
             ? ['服务器正在迁移中😂']
             : migrationStage === 'post_zero'

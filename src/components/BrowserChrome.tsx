@@ -7,6 +7,7 @@ interface BrowserChromeProps {
   xuankeTabTitle: string;
   xuanke2TabTitle?: string;
   jwcUnread: boolean;
+  shuiyuanUnread?: boolean;
   url: string;
   isLoading: boolean;
   devToolsOpen: boolean;
@@ -32,6 +33,7 @@ export const BrowserChrome: React.FC<BrowserChromeProps> = ({
   xuankeTabTitle,
   xuanke2TabTitle = '自主选课',
   jwcUnread,
+  shuiyuanUnread = false,
   url,
   isLoading,
   devToolsOpen,
@@ -109,6 +111,16 @@ export const BrowserChrome: React.FC<BrowserChromeProps> = ({
           <span className="chrome-favicon jwc">教</span>
           <span className="chrome-tab-text">海上浇透大学教务处</span>
           {jwcUnread && <span className="chrome-tab-dot" />}
+        </button>
+
+        <button
+          type="button"
+          className={`chrome-tab ${activeTab === 'shuiyuan' ? 'active' : ''}`}
+          onClick={() => onSelectTab('shuiyuan')}
+        >
+          <span className="chrome-favicon sy">水</span>
+          <span className="chrome-tab-text">水源社区 · 抢课依旧卡住</span>
+          {shuiyuanUnread && <span className="chrome-tab-dot" />}
         </button>
 
         {hasSecondXuankeTab && (

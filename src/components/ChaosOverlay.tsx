@@ -23,6 +23,7 @@ export type ChaosState =
     }
   | { type: 'unresponsive_dialog'; isStoryCrash: boolean }
   | { type: 'wifi_drop' }
+  | { type: 'js1_error' }
   | { type: 'rate_limit'; secondsLeft: number };
 
 interface ChaosOverlayProps {
@@ -223,6 +224,34 @@ export const ChaosOverlay: React.FC<ChaosOverlayProps> = ({
           >
             📱 切换手机 5G 热点续命
           </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (state.type === 'js1_error') {
+    return (
+      <div className="zf-loading-mask" style={{ background: 'rgba(0, 0, 0, 0.35)' }}>
+        <div className="js1-box" role="alertdialog" aria-labelledby="js1-dialog-title">
+          <div className="js1-hdr">
+            <strong id="js1-dialog-title">提示</strong>
+            <button
+              type="button"
+              className="js1-close"
+              aria-label="关闭"
+              onClick={onDismissCrash}
+            >
+              ×
+            </button>
+          </div>
+          <div className="js1-body">
+            选课请求校验失败：JS-1（前端安全校验令牌异常，请重试）
+          </div>
+          <div className="js1-ftr">
+            <button type="button" className="btn-zf-query" onClick={onDismissCrash}>
+              确定
+            </button>
+          </div>
         </div>
       </div>
     );

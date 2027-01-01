@@ -135,7 +135,25 @@ export type RoundPhase =
 
 export type MigrationStage = 'migrating' | 'post_zero';
 
-export type BrowserTabId = 'xuanke' | 'xuanke2' | 'community' | 'jwc';
+export type BrowserTabId = 'xuanke' | 'xuanke2' | 'community' | 'jwc' | 'shuiyuan';
+
+export interface ShuiyuanPost {
+  id: string;
+  floor: number;
+  author: string;
+  avatarText: string;
+  avatarColor: string;
+  badge?: string;
+  timeText: string;
+  content: string;
+  quote?: { author: string; text: string };
+  baseLikes: number;
+  basePotatoes: number;
+  unlockStage: number; // 0=Act1, 1=Act3(12/28 20:45), 2=Act3 pause notice, 3=Act4-6(12/29-30), 4=Act7a(12/31 migration), 5=Act7b(12/31 20:45+)
+  isHot?: boolean;
+  isSolved?: boolean;
+  isUser?: boolean;
+}
 
 export type DesktopWindowId = 'chat' | 'notepad' | 'script' | 'mail';
 
@@ -240,6 +258,7 @@ export interface SavedSessionState {
   feedbackEmailSent?: boolean;
   jwcReplyDelivered?: boolean;
   migrationStage?: MigrationStage;
+  nyDegradedEntered?: boolean;
 }
 
 export interface GameStats {
@@ -261,4 +280,8 @@ export interface GameStats {
   feedbackEmailSent?: boolean;
   jwcReplyReceived?: boolean;
   witnessedMigration?: boolean;
+  js1Errors?: number;
+  err503Count?: number;
+  batchDropSnipes?: number;
+  shuiyuanInteracted?: boolean;
 }

@@ -10,7 +10,7 @@ import {
 } from '../utils/schedule';
 import { runLotteryRound } from '../utils/lottery';
 import { buildCrashDeck, rollNoticeTargetSec } from '../utils/crashDeck';
-import { clearSession, loadSession, saveSession } from '../utils/storage';
+import { clearSession, loadSession, loadShuiyuanState, saveSession, saveShuiyuanState } from '../utils/storage';
 import {
   computeScriptTickMetrics,
   generateGrabPy,
@@ -38,6 +38,12 @@ import {
   createJwcReplyEmail,
   createPlayerFeedbackEmail,
 } from '../data/emails';
+import {
+  DEGRADED_AI_GHOST_COURSES,
+  getShuiyuanUnlockStage,
+  SHUIYUAN_POSTS,
+  SHUIYUAN_TOPIC_META,
+} from '../data/shuiyuan';
 import { Section } from '../types';
 
 const makeSec = (id: string, day: number, start: number, end: number, weeks: string): Section => ({
@@ -662,7 +668,7 @@ describe('campus events, collection, and sound', () => {
 
   it('unlocks 热点续命战士 title and keeps catalogs complete', () => {
     expect(ALL_ENDINGS_CATALOG.length).toBe(9);
-    expect(ALL_TITLES_CATALOG.length).toBe(16);
+    expect(ALL_TITLES_CATALOG.length).toBe(20);
     const res = evaluateEndingAndTitles({
       mode: 'story',
       role: 'manual',
@@ -963,6 +969,157 @@ describe('mail storyline and crash-night ending', () => {
       expect(loaded?.phase).toBe('story_migration_eve');
       expect(loaded?.migrationStage).toBe('post_zero');
       expect(loaded?.stats.witnessedMigration).toBe(true);
+    } finally {
+      Object.defineProperty(globalThis, 'window', {
+        configurable: true,
+        value: prevWindow,
+      });
+    }
+  });
+});
+
+describe('shuiyuan live tab and wave-2 degraded finale', () => {
+  it('defines clean chronological shuiyuan posts, AI ghost courses, and stage mapping', () => {
+    expect(SHUIYUAN_TOPIC_META.id).toBe(546325);
+    expect(SHUIYUAN_POSTS.length).toBeGreaterThanOrEqual(18);
+    expect(DEGRADED_AI_GHOST_COURSES.length).toBe(3);
+    for (const c of DEGRADED_AI_GHOST_COURSES) {
+      expect(c.id.startsWith('ai-ghost-')).toBe(true);
+      expect(c.category).toBe('major');
+      for (const s of c.sections) {
+        expect(s.initialEnrolled).toBe(0);
+        expect(s.capacity).toBe(60);
+      }
+    }
+
+    const blob = JSON.stringify([SHUIYUAN_TOPIC_META, SHUIYUAN_POSTS, DEGRADED_AI_GHOST_COURSES]);
+    expect(blob).not.toContain('上海交通大学');
+    expect(blob).not.toContain('525010910001');
+    expect(blob).not.toContain('peiranhu');
+
+    expect(getShuiyuanUnlockStage('story_haixuan', false)).toBe(0);
+    expect(getShuiyuanUnlockStage('speedrun_countdown', false)).toBe(0);
+    expect(getShuiyuanUnlockStage('story_2045_crash', false)).toBe(1);
+    expect(getShuiyuanUnlockStage('story_2045_crash', true)).toBe(2);
+    expect(getShuiyuanUnlockStage('story_repair_window', true)).toBe(3);
+    expect(getShuiyuanUnlockStage('story_re_haixuan_1', true)).toBe(3);
+    expect(getShuiyuanUnlockStage('story_re_haixuan_2', true)).toBe(3);
+    expect(getShuiyuanUnlockStage('story_migration_eve', true)).toBe(4);
+    expect(getShuiyuanUnlockStage('story_final_grab', true)).toBe(5);
+    expect(getShuiyuanUnlockStage('speedrun_live', false)).toBe(5);
+    expect(getShuiyuanUnlockStage('result', true)).toBe(5);
+  });
+
+  it('unlocks all 4 new wave-2 and shuiyuan titles', () => {
+    const res = evaluateEndingAndTitles({
+      mode: 'story',
+      role: 'manual',
+      goalId: 'free',
+      enrollments: [],
+      stats: {
+        startTime: 0,
+        endTime: 1000,
+        crashCount: 2,
+        kickoutCount: 0,
+        rateLimitCount: 0,
+        lotteryWon: 0,
+        lotteryLost: 0,
+        droppedCount: 0,
+        js1Errors: 1,
+        err503Count: 2,
+        batchDropSnipes: 1,
+        shuiyuanInteracted: true,
+      },
+      courses: COURSES,
+    });
+    expect(res.titles).toContain('JS-1 受害者');
+    expect(res.titles).toContain('503 课代表');
+    expect(res.titles).toContain('跨年蹲放课人');
+    expect(res.titles).toContain('水源吃瓜群众');
+  });
+
+  it('round-trips ShuiyuanLocalState, nyDegradedEntered, and new stats via storage', () => {
+    const store = new Map<string, string>();
+    const prevWindow = (globalThis as { window?: unknown }).window;
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: {
+        localStorage: {
+          getItem: (k: string) => store.get(k) ?? null,
+          setItem: (k: string, v: string) => {
+            store.set(k, v);
+          },
+          removeItem: (k: string) => {
+            store.delete(k);
+          },
+        },
+      },
+    });
+    try {
+      saveShuiyuanState({
+        likedIds: ['sy-321'],
+        potatoIds: ['sy-1310'],
+        userPosts: [
+          {
+            id: 'user-1',
+            floor: 1676,
+            author: '张三',
+            avatarText: '张',
+            avatarColor: '#0284c7',
+            badge: '我',
+            timeText: '刚刚 21:10',
+            content: '跨年抢课打卡！',
+            baseLikes: 0,
+            basePotatoes: 0,
+            unlockStage: 0,
+            isUser: true,
+          },
+        ],
+      });
+      const sy = loadShuiyuanState();
+      expect(sy.likedIds).toEqual(['sy-321']);
+      expect(sy.potatoIds).toEqual(['sy-1310']);
+      expect(sy.userPosts.length).toBe(1);
+      expect(sy.userPosts[0].content).toBe('跨年抢课打卡！');
+
+      saveSession({
+        version: 1,
+        savedAt: Date.now(),
+        mode: 'story',
+        lagLevel: 1,
+        profile: { name: '张三', studentId: '114514' },
+        enableTutorial: false,
+        phase: 'story_final_grab',
+        enrolledCounts: {},
+        hiddenFullSectionIds: [],
+        enrollments: [],
+        stats: {
+          startTime: 1,
+          endTime: 1,
+          crashCount: 0,
+          kickoutCount: 0,
+          rateLimitCount: 0,
+          lotteryWon: 0,
+          lotteryLost: 0,
+          droppedCount: 0,
+          js1Errors: 2,
+          err503Count: 3,
+          batchDropSnipes: 1,
+          shuiyuanInteracted: true,
+        },
+        jwcActIndex: 4,
+        adjustNoticePublished: true,
+        crashNoticePublished: true,
+        crashSeconds: 90,
+        speedrunTimeLeft: null,
+        nyDegradedEntered: true,
+      });
+      const sess = loadSession();
+      expect(sess?.nyDegradedEntered).toBe(true);
+      expect(sess?.stats.js1Errors).toBe(2);
+      expect(sess?.stats.err503Count).toBe(3);
+      expect(sess?.stats.batchDropSnipes).toBe(1);
+      expect(sess?.stats.shuiyuanInteracted).toBe(true);
     } finally {
       Object.defineProperty(globalThis, 'window', {
         configurable: true,

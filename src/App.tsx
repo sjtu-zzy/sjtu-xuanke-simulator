@@ -34,6 +34,7 @@ import {
   createPlayerFeedbackEmail,
 } from './data/emails';
 import { JWC_NOTICES } from './data/notices';
+import { getShuiyuanUnlockStage, SHUIYUAN_TOPIC_META } from './data/shuiyuan';
 import { evaluateChallengeGoal } from './data/challenges';
 import { hasTimeOverlap } from './utils/schedule';
 import { runLotteryRound } from './utils/lottery';
@@ -75,9 +76,11 @@ import { NotepadWindow } from './components/NotepadWindow';
 import { CollectionModal } from './components/CollectionModal';
 import { JAccountPage } from './components/JAccountPage';
 import { ServerMigrationPage } from './components/ServerMigrationPage';
+import { DegradedPortalHome } from './components/DegradedPortalHome';
 import { CoursePortal, CrashPortalMode } from './components/CoursePortal';
 import { CommunityTab } from './components/CommunityTab';
 import { JwcTab } from './components/JwcTab';
+import { ShuiyuanTab } from './components/ShuiyuanTab';
 import { ChaosOverlay, ChaosState } from './components/ChaosOverlay';
 import { ComparisonModal } from './components/ComparisonModal';
 import { PrintTimetableSheet, ResultReport } from './components/ResultReport';
@@ -91,6 +94,7 @@ const URL_MAP: Record<string, string> = {
   xuanke: 'https://i.sjtu.edu.cn/xsxk/zzxkyzb_cxZzxkYzbIndex.html?gnmkdm=N253512&layout=default',
   community: 'https://course.sjtu.plus/',
   jwc: 'https://www.jwc.sjtu.edu.cn/content.jsp?urltype=news.NewsContentUrl&wbtreeid=1222&wbnewsid=138561',
+  shuiyuan: SHUIYUAN_TOPIC_META.url,
 };
 
 const createInitialCounts = (mode: GameMode): Record<string, number> => {
@@ -128,6 +132,10 @@ const createEmptyStats = (): GameStats => ({
   feedbackEmailSent: false,
   jwcReplyReceived: false,
   witnessedMigration: false,
+  js1Errors: 0,
+  err503Count: 0,
+  batchDropSnipes: 0,
+  shuiyuanInteracted: false,
 });
 
 const createEmptyScriptRunStats = (): ScriptRunStats => ({
@@ -266,6 +274,9 @@ export default function App() {
   const [consoleLogs, setConsoleLogs] = useState<ConsoleLogEntry[]>([]);
   const [jwcActIndex, setJwcActIndex] = useState(1);
   const [jwcUnread, setJwcUnread] = useState(false);
+  const [shuiyuanUnread, setShuiyuanUnread] = useState(false);
+  const [nyDegradedEntered, setNyDegradedEntered] = useState(false);
+  const [creditsGlitchZero, setCreditsGlitchZero] = useState(false);
 
   const [enrolledCounts, setEnrolledCounts] = useState<Record<string, number>>(() =>
     createInitialCounts('story')
@@ -339,6 +350,9 @@ export default function App() {
   const profileRef = useRef(profile);
   const roleRef = useRef(role);
   const intelSectionIdsRef = useRef<Set<string>>(new Set());
+  const batchDropSectionIdsRef = useRef<Set<string>>(new Set());
+  const creditsGlitchTriggeredRef = useRef<boolean>(false);
+  const lastShuiyuanStageRef = useRef<number>(0);
   const triggeredEventsRef = useRef<Set<CampusEventId>>(new Set());
   const wasArmedBeforeOpenRef = useRef<boolean>(false);
   const recordedResultGenRef = useRef<number>(-1);
@@ -587,6 +601,16 @@ export default function App() {
           reply = '我这边也在「服务器正在迁移中」转圈呢！跨年前四小时搬家真有你的。';
         } else if (text.includes('禁选') || text.includes('0/')) {
           reply = '全员 0/容量 加一排红字「禁选」，我已选的课旁边都写的 0/55 蓝字已选，笑不活了。';
+        } else if (text.includes('JS-1')) {
+          reply = '我也弹 JS-1 了！前端校验令牌比我期末卷面还玄学，点确定继续冲！';
+        } else if (text.includes('503')) {
+          reply = '推荐 503 这门课，老师叫 Service Temporarily Unavailable，据说 12 月 32 号点名。';
+        } else if (text.includes('放课')) {
+          reply = '别眨眼！教务处刚才又集中放了几波退课名额，盯紧群聊卡片！';
+        } else if (text.includes('滚木')) {
+          reply = '水源 1600 楼全是“前端都滚木了”，阿姆斯特朗都登不上 i.sjtu.edu.cn。';
+        } else if (text.includes('AI')) {
+          reply = '主修多出一排全员红字「禁选」的 AI 课，教务处已经进入眼神选课时代了。';
         }
         pushPeerMessage(reply);
       }, replyDelay);
@@ -754,6 +778,7 @@ export default function App() {
       feedbackEmailSent,
       jwcReplyDelivered,
       migrationStage,
+      nyDegradedEntered,
     };
     saveSession(payload);
   }, [
@@ -780,6 +805,7 @@ export default function App() {
     feedbackEmailSent,
     jwcReplyDelivered,
     migrationStage,
+    nyDegradedEntered,
   ]);
 
   // Reset JWC history when act index unlocks new notices
@@ -854,6 +880,7 @@ export default function App() {
     setTransitionText(null);
     setScriptRunning(false);
     setWafArrestModal(false);
+    setCreditsGlitchZero(false);
     clickTimesRef.current = [];
   }, [setTabChaos]);
 
@@ -869,6 +896,12 @@ export default function App() {
     resetCommonUi();
     setJwcActIndex(1);
     setJwcUnread(false);
+    setShuiyuanUnread(false);
+    lastShuiyuanStageRef.current = 0;
+    setNyDegradedEntered(false);
+    setCreditsGlitchZero(false);
+    creditsGlitchTriggeredRef.current = false;
+    batchDropSectionIdsRef.current = new Set();
     const initialCounts = createInitialCounts(mode);
     setEnrolledCounts(initialCounts);
     enrolledCountsRef.current = initialCounts;
@@ -1022,6 +1055,15 @@ export default function App() {
     jwcReplyDeliveredRef.current = restoredReply;
     setJwcActIndex(savedSession.jwcActIndex);
     setJwcUnread(false);
+    setShuiyuanUnread(false);
+    lastShuiyuanStageRef.current = getShuiyuanUnlockStage(
+      savedSession.phase,
+      savedSession.crashNoticePublished
+    );
+    setNyDegradedEntered(Boolean(savedSession.nyDegradedEntered));
+    setCreditsGlitchZero(false);
+    creditsGlitchTriggeredRef.current = false;
+    batchDropSectionIdsRef.current = new Set();
     setAdjustNoticePublished(savedSession.adjustNoticePublished);
     const restoredMigStage: MigrationStage =
       savedSession.migrationStage === 'post_zero' ? 'post_zero' : 'migrating';
@@ -1141,6 +1183,19 @@ export default function App() {
     return () => window.clearTimeout(id);
   }, [phase, hasActiveSession, jwcReplyDelivered, feedbackEmailSent, deliverJwcReply]);
 
+  const shuiyuanStage = getShuiyuanUnlockStage(phase, crashNoticePublished);
+
+  // Light up Shuiyuan tab unread dot when new chronological floors unlock
+  useEffect(() => {
+    if (phase === 'start' || phase === 'result') return;
+    if (shuiyuanStage > lastShuiyuanStageRef.current) {
+      lastShuiyuanStageRef.current = shuiyuanStage;
+      if (activeTabRef.current !== 'shuiyuan') {
+        setShuiyuanUnread(true);
+      }
+    }
+  }, [phase, shuiyuanStage]);
+
   // Reactive classmate chatter when phase transitions
   useEffect(() => {
     if (phase === 'start' || phase === 'result') return;
@@ -1210,6 +1265,7 @@ export default function App() {
       }
       setMigrationRefreshing(false);
       setMigrationCountdown(51);
+      setStats((s) => ({ ...s, err503Count: (s.err503Count ?? 0) + 1 }));
       logNetwork(
         'GET',
         '/xsxk/zzxkyzb_cxZzxkYzbIndex.html',
@@ -1393,6 +1449,86 @@ export default function App() {
     );
     playCelebrate();
   }, [phase, finalGrabSeconds, pushPeerMessage, pushSystemNotification]);
+
+  // 12/31 Wave-2 credits glitch scare (temporarily flashes 0.0 for 3.2s once per run)
+  useEffect(() => {
+    if (phase !== 'story_final_grab' || !hasActiveSession || !nyDegradedEntered) return;
+    if (creditsGlitchTriggeredRef.current) return;
+    const gen = phaseGenRef.current;
+    let restoreId = 0;
+    const delay = 12000 + Math.random() * 4000;
+    const id = window.setTimeout(() => {
+      if (phaseGenRef.current !== gen || creditsGlitchTriggeredRef.current) return;
+      creditsGlitchTriggeredRef.current = true;
+      setCreditsGlitchZero(true);
+      logConsole('warn', '[前端抖动] 已选学分临时闪成 0.0');
+      restoreId = window.setTimeout(() => {
+        if (phaseGenRef.current !== gen) return;
+        setCreditsGlitchZero(false);
+        pushPeerMessage('吓死我了刚才已选学分突然闪成 0.0，还以为教务处把我课全删了！', { peerIdx: 3 });
+      }, 3200);
+    }, delay);
+    return () => {
+      window.clearTimeout(id);
+      if (restoreId) {
+        window.clearTimeout(restoreId);
+        setCreditsGlitchZero(false);
+      }
+    };
+  }, [phase, hasActiveSession, nyDegradedEntered, logConsole, pushPeerMessage]);
+
+  // 12/31 Wave-2 batch_drop wave (集中放课: releases 2-3 full sections every ~24-32s)
+  useEffect(() => {
+    if (phase !== 'story_final_grab' || !hasActiveSession || !nyDegradedEntered) return;
+    const gen = phaseGenRef.current;
+    let timerId = 0;
+    const schedule = () => {
+      const wait = 24000 + Math.random() * 8000;
+      timerId = window.setTimeout(() => {
+        if (phaseGenRef.current !== gen || phaseRef.current !== 'story_final_grab') return;
+        const fullCandidates = ALL_SECTIONS.filter((sec) => {
+          if (hiddenFullSectionsRef.current.has(sec.id)) return false;
+          if (enrollmentsRef.current.some((e) => e.courseId === sec.courseId)) return false;
+          const cap = getEffectiveCapacity(sec, capacityOverridesRef.current);
+          return (enrolledCountsRef.current[sec.id] ?? sec.initialEnrolled) >= cap;
+        });
+        if (fullCandidates.length > 0) {
+          const shuffled = [...fullCandidates].sort(() => Math.random() - 0.5);
+          const pickCount = Math.min(shuffled.length, Math.random() < 0.5 ? 2 : 3);
+          const picked = shuffled.slice(0, pickCount);
+          const patch: Record<string, number> = {};
+          for (const sec of picked) {
+            const cap = getEffectiveCapacity(sec, capacityOverridesRef.current);
+            const dropSeats = Math.random() < 0.45 ? 2 : 1;
+            patch[sec.id] = Math.max(0, cap - dropSeats);
+            batchDropSectionIdsRef.current.add(sec.id);
+            intelSectionIdsRef.current.add(sec.id);
+          }
+          enrolledCountsRef.current = { ...enrolledCountsRef.current, ...patch };
+          setEnrolledCounts((prev) => ({ ...prev, ...patch }));
+          const best = [...picked].sort((a, b) => b.review.rating - a.review.rating)[0];
+          const bestInfo = findSection(best.id);
+          playNotify();
+          logConsole('warn', `[集中放课] 本波释放 ${picked.length} 门热门课名额`);
+          pushSystemNotification(
+            '教务处集中放课波次！',
+            '多门热门课刚释放退课名额，手快有！',
+            'xuanke'
+          );
+          if (bestInfo) {
+            const cap = getEffectiveCapacity(best, capacityOverridesRef.current);
+            pushPeerMessage(
+              `🔥 集中放课啦！刚放出一波 ${picked.length} 门课名额，【${bestInfo.course.name}（${bestInfo.section.teacher}）】现在 ${patch[best.id]}/${cap}，快冲！！`,
+              { peerIdx: 1, intelSectionId: best.id }
+            );
+          }
+        }
+        schedule();
+      }, wait);
+    };
+    schedule();
+    return () => window.clearTimeout(timerId);
+  }, [phase, hasActiveSession, nyDegradedEntered, logConsole, pushSystemNotification, pushPeerMessage]);
 
   // Real drop-seat intel in Act 7 & speedrun_live (genuinely frees 1 seat on a full section!)
   useEffect(() => {
@@ -1750,7 +1886,9 @@ export default function App() {
           ];
           enrollmentsRef.current = nextEnrollments;
           setEnrollments(nextEnrollments);
+          const wasBatchDrop = batchDropSectionIdsRef.current.has(candidateId);
           const wasIntel = intelSectionIdsRef.current.has(candidateId);
+          if (wasBatchDrop) batchDropSectionIdsRef.current.delete(candidateId);
           if (wasIntel) intelSectionIdsRef.current.delete(candidateId);
           setScriptRunStats((prev) => ({
             ...prev,
@@ -1761,6 +1899,7 @@ export default function App() {
             ...s,
             scriptSuccesses: (s.scriptSuccesses ?? 0) + 1,
             snipedFromChat: (s.snipedFromChat ?? 0) + (wasIntel ? 1 : 0),
+            batchDropSnipes: (s.batchDropSnipes ?? 0) + (wasBatchDrop ? 1 : 0),
           }));
           playSuccess();
           pushScriptLog(
@@ -1888,6 +2027,7 @@ export default function App() {
                 next[s.id] = cur + 1;
                 if (next[s.id] >= cap) {
                   intelSectionIdsRef.current.delete(s.id);
+                  batchDropSectionIdsRef.current.delete(s.id);
                 }
               } else if (cur >= cap && Math.random() < 0.08 && s.review.rating >= 4.0) {
                 next[s.id] = cap - 1;
@@ -1976,9 +2116,37 @@ export default function App() {
     window.setTimeout(() => {
       if (phaseGenRef.current !== gen) return;
       if (isLiveGrab && Math.random() < failChance) {
-        setStats((s) => ({ ...s, crashCount: s.crashCount + 1 }));
         const r = Math.random();
-        if (r < 0.45) {
+        if (r < 0.2) {
+          setStats((s) => ({
+            ...s,
+            crashCount: s.crashCount + 1,
+            js1Errors: (s.js1Errors ?? 0) + 1,
+          }));
+          playError();
+          logNetwork(method, apiPath, 200, 'OK (JS-1校验失败)', delay);
+          logConsole('error', `${method} ${apiPath} 200 (JS-1 前端安全校验令牌异常)`);
+          setTabChaos({ type: 'js1_error' }, scopeTab);
+        } else if (r < 0.4) {
+          setStats((s) => ({
+            ...s,
+            crashCount: s.crashCount + 1,
+            err503Count: (s.err503Count ?? 0) + 1,
+          }));
+          playError();
+          logNetwork(method, apiPath, 503, 'Service Temporarily Unavailable', delay);
+          logConsole('error', `${method} ${apiPath} 503 Service Temporarily Unavailable`);
+          setTabChaos(
+            {
+              type: 'gateway_error',
+              status: 503,
+              title: 'Service Temporarily Unavailable',
+              isStoryCrash: false,
+            },
+            scopeTab
+          );
+        } else if (r < 0.65) {
+          setStats((s) => ({ ...s, crashCount: s.crashCount + 1 }));
           setTabChaos({ type: 'none' });
           logNetwork(method, apiPath, 504, 'Gateway Time-out', delay);
           logConsole('error', `${method} ${apiPath} 504 (系统繁忙/超时)`);
@@ -1986,13 +2154,15 @@ export default function App() {
             type: 'error',
             text: Math.random() < 0.5 ? '选课失败：系统繁忙，请稍后再试' : '选课失败：服务器响应超时 (504)',
           });
-        } else if (r < 0.65) {
+        } else if (r < 0.78) {
+          setStats((s) => ({ ...s, crashCount: s.crashCount + 1 }));
           const st = Math.random() < 0.5 ? 502 : 504;
           const title = st === 502 ? 'Bad Gateway' : 'Gateway Time-out';
           logNetwork(method, apiPath, st, title, delay);
           logConsole('error', `${method} ${apiPath} ${st} ${title}`);
           setTabChaos({ type: 'gateway_error', status: st, title, isStoryCrash: false }, scopeTab);
-        } else if (r < 0.8) {
+        } else if (r < 0.89) {
+          setStats((s) => ({ ...s, crashCount: s.crashCount + 1 }));
           logNetwork(method, apiPath, 500, 'Internal Server Error', delay);
           logConsole('error', 'HikariPool-1 - Connection is not available (500)');
           setTabChaos(
@@ -2006,6 +2176,7 @@ export default function App() {
             scopeTab
           );
         } else {
+          setStats((s) => ({ ...s, crashCount: s.crashCount + 1 }));
           const code = Math.random() < 0.65 ? 'ERR_EMPTY_RESPONSE' : 'ERR_CONNECTION_RESET';
           logNetwork(method, apiPath, 'failed', code, delay);
           logConsole('error', `${method} ${apiPath} net::${code}`);
@@ -2541,10 +2712,16 @@ export default function App() {
             round: phase,
           },
         ];
+        const wasBatchDrop = batchDropSectionIdsRef.current.has(section.id);
         const wasIntel = intelSectionIdsRef.current.has(section.id);
-        if (wasIntel) {
-          intelSectionIdsRef.current.delete(section.id);
-          setStats((s) => ({ ...s, snipedFromChat: (s.snipedFromChat ?? 0) + 1 }));
+        if (wasBatchDrop) batchDropSectionIdsRef.current.delete(section.id);
+        if (wasIntel) intelSectionIdsRef.current.delete(section.id);
+        if (wasBatchDrop || wasIntel) {
+          setStats((s) => ({
+            ...s,
+            snipedFromChat: (s.snipedFromChat ?? 0) + (wasIntel ? 1 : 0),
+            batchDropSnipes: (s.batchDropSnipes ?? 0) + (wasBatchDrop ? 1 : 0),
+          }));
         }
         enrollmentsRef.current = nextEnrollments;
         setEnrollments(nextEnrollments);
@@ -2554,6 +2731,8 @@ export default function App() {
           type: 'success',
           text: isLottery
             ? '已选入志愿，等待筛选。'
+            : wasBatchDrop
+            ? '选课成功！集中放课抢座成功 🔥'
             : wasIntel
             ? '选课成功！群聊捡漏得手 ⚡'
             : '选课成功！',
@@ -2712,6 +2891,10 @@ export default function App() {
           hiddenFullSectionsRef.current = empty;
           setHiddenFullSections(empty);
           setFinalGrabSeconds(0);
+          setNyDegradedEntered(false);
+          setCreditsGlitchZero(false);
+          creditsGlitchTriggeredRef.current = false;
+          batchDropSectionIdsRef.current = new Set();
           setPhase('story_final_grab');
           setActiveTab(
             loggedInTabRef.current === 'xuanke2' && hasSecondXuankeTab ? 'xuanke2' : 'xuanke'
@@ -3086,6 +3269,8 @@ export default function App() {
       ? currentJwcNoticeId
         ? `https://www.jwc.sjtu.edu.cn/content.jsp?id=${currentJwcNoticeId}`
         : URL_MAP.jwc
+      : activeTab === 'shuiyuan'
+      ? URL_MAP.shuiyuan
       : activeTab === 'xuanke2'
       ? loggedInTab !== 'xuanke2'
         ? kickedTabs.xuanke2
@@ -3150,6 +3335,25 @@ export default function App() {
           loginError={activeTab === tabKey ? loginError : null}
           onLogin={() => handleLogin(tabKey)}
         />
+      ) : phase === 'story_final_grab' && !nyDegradedEntered ? (
+        <DegradedPortalHome
+          profile={profile}
+          enrolledCount={enrollments.length}
+          onEnterXuanke={() =>
+            withRealisticAjax(
+              '正在进入自主选课...',
+              () => {
+                setNyDegradedEntered(true);
+                playClick();
+                logConsole('warn', '[降级模式] 已通过极简三按钮入口进入自主选课');
+              },
+              false,
+              '/xsxk/zzxkyzb_cxZzxkYzbIndex.html',
+              'GET'
+            )
+          }
+          onOpenTimetable={() => setShowTimetableModal(true)}
+        />
       ) : (
         <CoursePortal
           courses={COURSES}
@@ -3162,6 +3366,11 @@ export default function App() {
           toast={toast}
           crashPortalMode={crashPortalMode}
           migrationPostZero={phase === 'story_migration_eve' && migrationStage === 'post_zero'}
+          showDegradedAiCourses={
+            (phase === 'story_migration_eve' && migrationStage === 'post_zero') ||
+            phase === 'story_final_grab'
+          }
+          creditsGlitchZero={creditsGlitchZero}
           portalFrozen={portalFrozen}
           ghostSectionId={ghostSectionId}
           isBusy={isBusy}
@@ -3200,6 +3409,7 @@ export default function App() {
         xuankeTabTitle={getTabTitle('xuanke')}
         xuanke2TabTitle={getTabTitle('xuanke2')}
         jwcUnread={jwcUnread}
+        shuiyuanUnread={shuiyuanUnread}
         url={currentUrl}
         isLoading={isCurrentTabHanging}
         devToolsOpen={devToolsOpen}
@@ -3211,6 +3421,7 @@ export default function App() {
         onSelectTab={(t) => {
           setActiveTab(t);
           if (t === 'jwc') setJwcUnread(false);
+          if (t === 'shuiyuan') setShuiyuanUnread(false);
         }}
         onOpenSecondXuankeTab={() => {
           if (hasSecondXuankeTab) {
@@ -3310,6 +3521,16 @@ export default function App() {
             onNoticeViewed={() => setJwcUnread(false)}
           />
         )}
+        {activeTab === 'shuiyuan' && (
+          <ShuiyuanTab
+            unlockStage={shuiyuanStage}
+            profile={profile}
+            onInteract={() => {
+              playClick();
+              setStats((s) => ({ ...s, shuiyuanInteracted: true }));
+            }}
+          />
+        )}
       </BrowserChrome>
 
       <WindowsTaskbar
@@ -3367,6 +3588,7 @@ export default function App() {
           enrolledCourseIds={new Set(enrollments.map((e) => e.courseId))}
           jwcReplyDelivered={jwcReplyDelivered}
           migrationStage={phase === 'story_migration_eve' ? migrationStage : 'none'}
+          isWave2Final={phase === 'story_final_grab'}
           onSendMessage={handleSendChatMessage}
           onJumpToPortal={(secId) => {
             setActiveTab(
@@ -3617,6 +3839,10 @@ export default function App() {
                 hiddenFullSectionsRef.current = empty;
                 setHiddenFullSections(empty);
                 setFinalGrabSeconds(0);
+                setNyDegradedEntered(false);
+                setCreditsGlitchZero(false);
+                creditsGlitchTriggeredRef.current = false;
+                batchDropSectionIdsRef.current = new Set();
                 logConsole('log', '已进入 12/31 20:45:00 跨年夜抢选后半阶段（已重新开放全部教学班）');
               }
             };
