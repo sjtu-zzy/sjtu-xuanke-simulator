@@ -24,6 +24,7 @@ import {
   ScriptLogEntry,
   ScriptRunStats,
   Section,
+  ShuiyuanPost,
   StudentProfile,
   SystemNotificationItem,
 } from './types';
@@ -34,7 +35,12 @@ import {
   createPlayerFeedbackEmail,
 } from './data/emails';
 import { JWC_NOTICES } from './data/notices';
-import { getShuiyuanUnlockStage, SHUIYUAN_TOPIC_META } from './data/shuiyuan';
+import {
+  getShuiyuanUnlockStage,
+  SHUIYUAN_POSTS,
+  SHUIYUAN_PRE_TOPIC_META,
+  SHUIYUAN_TOPIC_META,
+} from './data/shuiyuan';
 import { evaluateChallengeGoal } from './data/challenges';
 import { hasTimeOverlap } from './utils/schedule';
 import { runLotteryRound } from './utils/lottery';
@@ -274,7 +280,10 @@ export default function App() {
   const [consoleLogs, setConsoleLogs] = useState<ConsoleLogEntry[]>([]);
   const [jwcActIndex, setJwcActIndex] = useState(1);
   const [jwcUnread, setJwcUnread] = useState(false);
-  const [shuiyuanUnread, setShuiyuanUnread] = useState(false);
+  const [shuiyuanUserPosts, setShuiyuanUserPosts] = useState<ShuiyuanPost[]>([]);
+  const [shuiyuanReadIds, setShuiyuanReadIds] = useState<string[]>([]);
+  const [batchDropCount, setBatchDropCount] = useState<number>(0);
+  const [crashNoticeAtSec, setCrashNoticeAtSec] = useState<number>(0);
   const [nyDegradedEntered, setNyDegradedEntered] = useState(false);
   const [creditsGlitchZero, setCreditsGlitchZero] = useState(false);
 
@@ -352,7 +361,6 @@ export default function App() {
   const intelSectionIdsRef = useRef<Set<string>>(new Set());
   const batchDropSectionIdsRef = useRef<Set<string>>(new Set());
   const creditsGlitchTriggeredRef = useRef<boolean>(false);
-  const lastShuiyuanStageRef = useRef<number>(0);
   const triggeredEventsRef = useRef<Set<CampusEventId>>(new Set());
   const wasArmedBeforeOpenRef = useRef<boolean>(false);
   const recordedResultGenRef = useRef<number>(-1);
@@ -742,6 +750,7 @@ export default function App() {
     setLoginError(null);
     setCrashSeconds(0);
     setCrashNoticePublished(false);
+    setCrashNoticeAtSec(0);
   }, []);
 
   // Auto-save progress to localStorage while inside an active phase
@@ -779,6 +788,8 @@ export default function App() {
       jwcReplyDelivered,
       migrationStage,
       nyDegradedEntered,
+      shuiyuanUserPosts,
+      shuiyuanReadIds,
     };
     saveSession(payload);
   }, [
@@ -806,6 +817,8 @@ export default function App() {
     jwcReplyDelivered,
     migrationStage,
     nyDegradedEntered,
+    shuiyuanUserPosts,
+    shuiyuanReadIds,
   ]);
 
   // Reset JWC history when act index unlocks new notices
@@ -896,8 +909,9 @@ export default function App() {
     resetCommonUi();
     setJwcActIndex(1);
     setJwcUnread(false);
-    setShuiyuanUnread(false);
-    lastShuiyuanStageRef.current = 0;
+    setShuiyuanUserPosts([]);
+    setShuiyuanReadIds([]);
+    setBatchDropCount(0);
     setNyDegradedEntered(false);
     setCreditsGlitchZero(false);
     creditsGlitchTriggeredRef.current = false;
@@ -1055,11 +1069,9 @@ export default function App() {
     jwcReplyDeliveredRef.current = restoredReply;
     setJwcActIndex(savedSession.jwcActIndex);
     setJwcUnread(false);
-    setShuiyuanUnread(false);
-    lastShuiyuanStageRef.current = getShuiyuanUnlockStage(
-      savedSession.phase,
-      savedSession.crashNoticePublished
-    );
+    setShuiyuanUserPosts(savedSession.shuiyuanUserPosts ?? []);
+    setShuiyuanReadIds(savedSession.shuiyuanReadIds ?? []);
+    setBatchDropCount(0);
     setNyDegradedEntered(Boolean(savedSession.nyDegradedEntered));
     setCreditsGlitchZero(false);
     creditsGlitchTriggeredRef.current = false;
@@ -1073,6 +1085,7 @@ export default function App() {
     setMigrationRefreshing(false);
     migrationRefreshCountRef.current = 0;
     setCrashNoticePublished(savedSession.crashNoticePublished);
+    setCrashNoticeAtSec(savedSession.crashNoticePublished ? savedSession.crashSeconds : 0);
     setCrashSeconds(savedSession.crashSeconds);
     crashSecondsRef.current = savedSession.crashSeconds;
     setFinalGrabSeconds(0);
@@ -1154,6 +1167,7 @@ export default function App() {
       return;
     }
     setCrashNoticePublished(true);
+    setCrashNoticeAtSec(crashSeconds);
     setJwcActIndex(3);
     if (activeTabRef.current !== 'jwc') setJwcUnread(true);
     pushSystemNotification(
@@ -1182,19 +1196,6 @@ export default function App() {
     }, delayMs);
     return () => window.clearTimeout(id);
   }, [phase, hasActiveSession, jwcReplyDelivered, feedbackEmailSent, deliverJwcReply]);
-
-  const shuiyuanStage = getShuiyuanUnlockStage(phase, crashNoticePublished);
-
-  // Light up Shuiyuan tab unread dot when new chronological floors unlock
-  useEffect(() => {
-    if (phase === 'start' || phase === 'result') return;
-    if (shuiyuanStage > lastShuiyuanStageRef.current) {
-      lastShuiyuanStageRef.current = shuiyuanStage;
-      if (activeTabRef.current !== 'shuiyuan') {
-        setShuiyuanUnread(true);
-      }
-    }
-  }, [phase, shuiyuanStage]);
 
   // Reactive classmate chatter when phase transitions
   useEffect(() => {
@@ -1506,6 +1507,7 @@ export default function App() {
           }
           enrolledCountsRef.current = { ...enrolledCountsRef.current, ...patch };
           setEnrolledCounts((prev) => ({ ...prev, ...patch }));
+          setBatchDropCount((c) => c + 1);
           const best = [...picked].sort((a, b) => b.review.rating - a.review.rating)[0];
           const bestInfo = findSection(best.id);
           playNotify();
@@ -1715,6 +1717,7 @@ export default function App() {
         pushPeerMessage('教务处服务器冒烟了，快去抢选群里发通告！', { peerIdx: 0 });
         if (phaseRef.current === 'story_2045_crash' && !crashNoticePublishedRef.current) {
           setCrashNoticePublished(true);
+          setCrashNoticeAtSec(crashSecondsRef.current);
           setJwcActIndex(3);
           if (activeTabRef.current !== 'jwc') setJwcUnread(true);
           pushSystemNotification(
@@ -2891,6 +2894,7 @@ export default function App() {
           hiddenFullSectionsRef.current = empty;
           setHiddenFullSections(empty);
           setFinalGrabSeconds(0);
+          setBatchDropCount(0);
           setNyDegradedEntered(false);
           setCreditsGlitchZero(false);
           creditsGlitchTriggeredRef.current = false;
@@ -3132,7 +3136,12 @@ export default function App() {
       case 'story_haixuan':
         return { date: '2026/12/16', time: '13:20' };
       case 'story_2045_crash':
-        return { date: '2026/12/28', time: formatClockSec(20 * 3600 + 44 * 60 + 55, crashSeconds) };
+        return {
+          date: '2026/12/28',
+          time: crashNoticePublished
+            ? formatClockSec(21 * 3600 + 14 * 60, Math.max(0, crashSeconds - crashNoticeAtSec))
+            : formatClockSec(20 * 3600 + 44 * 60 + 55, crashSeconds),
+        };
       case 'story_repair_window':
         return { date: '2026/12/29', time: adjustNoticePublished ? '16:10' : '15:50' };
       case 'story_re_haixuan_1':
@@ -3258,6 +3267,26 @@ export default function App() {
     );
   }
 
+  const shuiyuanStage = getShuiyuanUnlockStage({
+    phase,
+    crashSeconds,
+    crashNoticePublished,
+    adjustNoticePublished,
+    jwcReplyDelivered,
+    migrationStage,
+    nyDegradedEntered,
+    finalGrabSeconds,
+    batchDropCount,
+  });
+  const shuiyuanVisibleBuiltIn =
+    shuiyuanStage === 0
+      ? SHUIYUAN_POSTS.filter((p) => p.unlockStage === 0)
+      : SHUIYUAN_POSTS.filter((p) => p.unlockStage >= 1 && p.unlockStage <= shuiyuanStage);
+  const shuiyuanReadIdSet = new Set(shuiyuanReadIds);
+  const shuiyuanUnreadCount = shuiyuanVisibleBuiltIn.filter(
+    (p) => !shuiyuanReadIdSet.has(p.id)
+  ).length;
+
   const clock = getClock();
   const tbAction = getTaskbarAction();
   const currentUrl =
@@ -3270,7 +3299,9 @@ export default function App() {
         ? `https://www.jwc.sjtu.edu.cn/content.jsp?id=${currentJwcNoticeId}`
         : URL_MAP.jwc
       : activeTab === 'shuiyuan'
-      ? URL_MAP.shuiyuan
+      ? shuiyuanStage === 0
+        ? SHUIYUAN_PRE_TOPIC_META.url
+        : SHUIYUAN_TOPIC_META.url
       : activeTab === 'xuanke2'
       ? loggedInTab !== 'xuanke2'
         ? kickedTabs.xuanke2
@@ -3366,10 +3397,7 @@ export default function App() {
           toast={toast}
           crashPortalMode={crashPortalMode}
           migrationPostZero={phase === 'story_migration_eve' && migrationStage === 'post_zero'}
-          showDegradedAiCourses={
-            (phase === 'story_migration_eve' && migrationStage === 'post_zero') ||
-            phase === 'story_final_grab'
-          }
+          showDegradedAiCourses={phase === 'story_final_grab' && nyDegradedEntered}
           creditsGlitchZero={creditsGlitchZero}
           portalFrozen={portalFrozen}
           ghostSectionId={ghostSectionId}
@@ -3409,7 +3437,9 @@ export default function App() {
         xuankeTabTitle={getTabTitle('xuanke')}
         xuanke2TabTitle={getTabTitle('xuanke2')}
         jwcUnread={jwcUnread}
-        shuiyuanUnread={shuiyuanUnread}
+        shuiyuanUnread={shuiyuanUnreadCount > 0}
+        shuiyuanUnreadCount={shuiyuanUnreadCount}
+        shuiyuanTabTitle={shuiyuanStage === 0 ? '水源社区 · 选课广场' : '水源社区 · 抢课依旧卡住'}
         url={currentUrl}
         isLoading={isCurrentTabHanging}
         devToolsOpen={devToolsOpen}
@@ -3421,7 +3451,6 @@ export default function App() {
         onSelectTab={(t) => {
           setActiveTab(t);
           if (t === 'jwc') setJwcUnread(false);
-          if (t === 'shuiyuan') setShuiyuanUnread(false);
         }}
         onOpenSecondXuankeTab={() => {
           if (hasSecondXuankeTab) {
@@ -3524,7 +3553,15 @@ export default function App() {
         {activeTab === 'shuiyuan' && (
           <ShuiyuanTab
             unlockStage={shuiyuanStage}
+            clockDate={clock.date}
+            clockTime={clock.time}
             profile={profile}
+            userPosts={shuiyuanUserPosts}
+            readPostIds={shuiyuanReadIdSet}
+            onAddUserPost={(p) => setShuiyuanUserPosts((prev) => [...prev, p])}
+            onMarkPostsRead={(ids) =>
+              setShuiyuanReadIds((prev) => Array.from(new Set([...prev, ...ids])))
+            }
             onInteract={() => {
               playClick();
               setStats((s) => ({ ...s, shuiyuanInteracted: true }));
@@ -3839,6 +3876,7 @@ export default function App() {
                 hiddenFullSectionsRef.current = empty;
                 setHiddenFullSections(empty);
                 setFinalGrabSeconds(0);
+                setBatchDropCount(0);
                 setNyDegradedEntered(false);
                 setCreditsGlitchZero(false);
                 creditsGlitchTriggeredRef.current = false;

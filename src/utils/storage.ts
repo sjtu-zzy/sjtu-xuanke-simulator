@@ -151,6 +151,12 @@ export function loadSession(): SavedSessionState | null {
       jwcReplyDelivered: Boolean(parsed.jwcReplyDelivered),
       migrationStage: parsed.migrationStage === 'post_zero' ? 'post_zero' : 'migrating',
       nyDegradedEntered: Boolean(parsed.nyDegradedEntered),
+      shuiyuanUserPosts: Array.isArray(parsed.shuiyuanUserPosts)
+        ? parsed.shuiyuanUserPosts.filter(isValidShuiyuanPost)
+        : undefined,
+      shuiyuanReadIds: Array.isArray(parsed.shuiyuanReadIds)
+        ? parsed.shuiyuanReadIds.filter((x): x is string => typeof x === 'string')
+        : undefined,
     };
   } catch {
     return null;

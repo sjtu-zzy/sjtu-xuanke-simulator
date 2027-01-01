@@ -259,6 +259,8 @@ export interface SavedSessionState {
   jwcReplyDelivered?: boolean;
   migrationStage?: MigrationStage;
   nyDegradedEntered?: boolean;
+  shuiyuanUserPosts?: ShuiyuanPost[];
+  shuiyuanReadIds?: string[];
 }
 
 export interface GameStats {

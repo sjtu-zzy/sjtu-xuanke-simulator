@@ -55,7 +55,7 @@ export function runLotteryRound(input: LotteryRoundInput): LotteryRoundResult {
     }
     const f = findSec(e.sectionId);
     if (!f) continue;
-    const cur = updatedCounts[e.sectionId] ?? f.section.initialEnrolled;
+    const cur = enrolledCounts[e.sectionId] ?? f.section.initialEnrolled;
     const cap = getEffectiveCapacity(f.section, capacityOverrides);
     const prob = cur <= cap ? 1 : cap / cur;
     if (rng() <= prob) {
@@ -70,43 +70,15 @@ export function runLotteryRound(input: LotteryRoundInput): LotteryRoundResult {
   for (const s of allSections) {
     const cur = updatedCounts[s.id] ?? s.initialEnrolled;
     const cap = getEffectiveCapacity(s, capacityOverrides);
-    if (cur > cap) {
-      updatedCounts[s.id] = cap;
-    }
+    updatedCounts[s.id] = Math.min(cur, cap);
   }
 
+  // Over-subscribed / full sections stay strictly closed (capacity/capacity) and hidden in the next round
   if (hideFullAfter) {
     for (const s of allSections) {
       const cap = getEffectiveCapacity(s, capacityOverrides);
       if ((enrolledCounts[s.id] ?? s.initialEnrolled) >= cap) {
         newHidden.add(s.id);
-      }
-    }
-    let keptGenEd = 0;
-    for (const c of courses) {
-      if (c.category === 'gened') {
-        if (keptGenEd >= 2) continue;
-        if (after.some((e) => e.courseId === c.id)) continue;
-        const openSec = c.sections[0];
-        if (openSec) {
-          const cap = getEffectiveCapacity(openSec, capacityOverrides);
-          newHidden.delete(openSec.id);
-          if ((updatedCounts[openSec.id] ?? openSec.initialEnrolled) >= cap) {
-            updatedCounts[openSec.id] = Math.max(0, cap - 6);
-          }
-          keptGenEd += 1;
-        }
-        continue;
-      }
-      if (c.category !== 'major' && c.category !== 'pe') continue;
-      if (after.some((e) => e.courseId === c.id)) continue;
-      const lowest = [...c.sections].sort((a, b) => a.review.rating - b.review.rating)[0];
-      if (lowest) {
-        const cap = getEffectiveCapacity(lowest, capacityOverrides);
-        newHidden.delete(lowest.id);
-        if ((updatedCounts[lowest.id] ?? lowest.initialEnrolled) >= cap) {
-          updatedCounts[lowest.id] = Math.max(0, cap - 8);
-        }
       }
     }
   }

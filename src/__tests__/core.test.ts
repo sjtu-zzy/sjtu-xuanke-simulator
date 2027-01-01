@@ -40,9 +40,13 @@ import {
 } from '../data/emails';
 import {
   DEGRADED_AI_GHOST_COURSES,
+  getShuiyuanTopicStats,
   getShuiyuanUnlockStage,
+  parseShuiyuanTimeMs,
   SHUIYUAN_POSTS,
+  SHUIYUAN_PRE_TOPIC_META,
   SHUIYUAN_TOPIC_META,
+  ShuiyuanStageParams,
 } from '../data/shuiyuan';
 import { Section } from '../types';
 
@@ -156,9 +160,11 @@ describe('lottery engine', () => {
     expect(res.after.every((e) => e.status === 'enrolled')).toBe(true);
   });
 
-  it('keeps fallback open sections for major, pe, and at least 2 gened courses when hideFullAfter is true', () => {
+  it('strictly hides every full/over-subscribed section and clamps to capacity when hideFullAfter is true', () => {
     const fullCounts: Record<string, number> = {};
     for (const s of ALL_SECTIONS) fullCounts[s.id] = s.capacity + 20;
+    const openSec = ALL_SECTIONS[0];
+    fullCounts[openSec.id] = openSec.capacity - 5;
 
     const res = runLotteryRound({
       enrollments: [],
@@ -170,15 +176,15 @@ describe('lottery engine', () => {
       rng: () => 0.5,
     });
 
-    const openGenEd = COURSES.filter((c) => c.category === 'gened').filter((c) =>
-      c.sections.some((s) => !res.newHidden.has(s.id) && res.updatedCounts[s.id] < s.capacity)
-    );
-    expect(openGenEd.length).toBeGreaterThanOrEqual(2);
-
-    const openMajor = COURSES.filter((c) => c.category === 'major').every((c) =>
-      c.sections.some((s) => !res.newHidden.has(s.id) && res.updatedCounts[s.id] < s.capacity)
-    );
-    expect(openMajor).toBe(true);
+    for (const s of ALL_SECTIONS) {
+      if (s.id === openSec.id) {
+        expect(res.newHidden.has(s.id)).toBe(false);
+        expect(res.updatedCounts[s.id]).toBe(openSec.capacity - 5);
+      } else {
+        expect(res.newHidden.has(s.id)).toBe(true);
+        expect(res.updatedCounts[s.id]).toBe(s.capacity);
+      }
+    }
   });
 
   it('clamps over-subscribed counts back to capacity after resolving lottery odds', () => {
@@ -979,9 +985,10 @@ describe('mail storyline and crash-night ending', () => {
 });
 
 describe('shuiyuan live tab and wave-2 degraded finale', () => {
-  it('defines clean chronological shuiyuan posts, AI ghost courses, and stage mapping', () => {
+  it('defines clean chronological shuiyuan posts, AI ghost courses, monotonic floors, and zero future posts', () => {
+    expect(SHUIYUAN_PRE_TOPIC_META.id).toBe(545801);
     expect(SHUIYUAN_TOPIC_META.id).toBe(546325);
-    expect(SHUIYUAN_POSTS.length).toBeGreaterThanOrEqual(18);
+    expect(SHUIYUAN_POSTS.length).toBeGreaterThanOrEqual(20);
     expect(DEGRADED_AI_GHOST_COURSES.length).toBe(3);
     for (const c of DEGRADED_AI_GHOST_COURSES) {
       expect(c.id.startsWith('ai-ghost-')).toBe(true);
@@ -992,22 +999,147 @@ describe('shuiyuan live tab and wave-2 degraded finale', () => {
       }
     }
 
-    const blob = JSON.stringify([SHUIYUAN_TOPIC_META, SHUIYUAN_POSTS, DEGRADED_AI_GHOST_COURSES]);
+    const blob = JSON.stringify([
+      SHUIYUAN_PRE_TOPIC_META,
+      SHUIYUAN_TOPIC_META,
+      SHUIYUAN_POSTS,
+      DEGRADED_AI_GHOST_COURSES,
+    ]);
     expect(blob).not.toContain('上海交通大学');
     expect(blob).not.toContain('525010910001');
     expect(blob).not.toContain('peiranhu');
 
-    expect(getShuiyuanUnlockStage('story_haixuan', false)).toBe(0);
-    expect(getShuiyuanUnlockStage('speedrun_countdown', false)).toBe(0);
-    expect(getShuiyuanUnlockStage('story_2045_crash', false)).toBe(1);
-    expect(getShuiyuanUnlockStage('story_2045_crash', true)).toBe(2);
-    expect(getShuiyuanUnlockStage('story_repair_window', true)).toBe(3);
-    expect(getShuiyuanUnlockStage('story_re_haixuan_1', true)).toBe(3);
-    expect(getShuiyuanUnlockStage('story_re_haixuan_2', true)).toBe(3);
-    expect(getShuiyuanUnlockStage('story_migration_eve', true)).toBe(4);
-    expect(getShuiyuanUnlockStage('story_final_grab', true)).toBe(5);
-    expect(getShuiyuanUnlockStage('speedrun_live', false)).toBe(5);
-    expect(getShuiyuanUnlockStage('result', true)).toBe(5);
+    // Main topic (#546325, stage >= 1): strictly ascending floor (gaps >= 10), non-decreasing stage & time
+    const mainPosts = SHUIYUAN_POSTS.filter((p) => p.unlockStage >= 1);
+    for (let i = 1; i < mainPosts.length; i++) {
+      expect(mainPosts[i].floor - mainPosts[i - 1].floor).toBeGreaterThanOrEqual(10);
+      expect(mainPosts[i].unlockStage).toBeGreaterThanOrEqual(mainPosts[i - 1].unlockStage);
+      expect(parseShuiyuanTimeMs(mainPosts[i].timeText)).toBeGreaterThanOrEqual(
+        parseShuiyuanTimeMs(mainPosts[i - 1].timeText)
+      );
+    }
+
+    // Strict ZERO-future-posts invariant across every phase & sub-stage
+    const scenarios: { label: string; params: ShuiyuanStageParams; clockMs: number; expectedStage: number }[] = [
+      {
+        label: 'story_haixuan (12/16 13:20)',
+        params: { phase: 'story_haixuan' },
+        clockMs: new Date(2026, 11, 16, 13, 20, 0).getTime(),
+        expectedStage: 0,
+      },
+      {
+        label: 'speedrun_countdown (12/28 20:44:55)',
+        params: { phase: 'speedrun_countdown' },
+        clockMs: new Date(2026, 11, 28, 20, 44, 55).getTime(),
+        expectedStage: 0,
+      },
+      {
+        label: 'story_2045_crash pre-open (12/28 20:44:59)',
+        params: { phase: 'story_2045_crash', crashSeconds: 4 },
+        clockMs: new Date(2026, 11, 28, 20, 44, 59).getTime(),
+        expectedStage: 0,
+      },
+      {
+        label: 'story_2045_crash open (12/28 20:45:00)',
+        params: { phase: 'story_2045_crash', crashSeconds: 5 },
+        clockMs: new Date(2026, 11, 28, 20, 45, 0).getTime(),
+        expectedStage: 1,
+      },
+      {
+        label: 'story_2045_crash 30s (12/28 20:45:25)',
+        params: { phase: 'story_2045_crash', crashSeconds: 30 },
+        clockMs: new Date(2026, 11, 28, 20, 45, 25).getTime(),
+        expectedStage: 2,
+      },
+      {
+        label: 'speedrun_live (12/28 20:45:00)',
+        params: { phase: 'speedrun_live' },
+        clockMs: new Date(2026, 11, 28, 20, 45, 0).getTime(),
+        expectedStage: 2,
+      },
+      {
+        label: 'story_2045_crash notice (12/28 21:14:00)',
+        params: { phase: 'story_2045_crash', crashSeconds: 95, crashNoticePublished: true },
+        clockMs: new Date(2026, 11, 28, 21, 14, 0).getTime(),
+        expectedStage: 3,
+      },
+      {
+        label: 'story_repair_window pre-notice (12/29 15:50)',
+        params: { phase: 'story_repair_window', adjustNoticePublished: false },
+        clockMs: new Date(2026, 11, 29, 15, 50, 0).getTime(),
+        expectedStage: 4,
+      },
+      {
+        label: 'story_repair_window post-notice (12/29 16:10)',
+        params: { phase: 'story_repair_window', adjustNoticePublished: true },
+        clockMs: new Date(2026, 11, 29, 16, 10, 0).getTime(),
+        expectedStage: 5,
+      },
+      {
+        label: 'story_re_haixuan_1 (12/29 18:18)',
+        params: { phase: 'story_re_haixuan_1' },
+        clockMs: new Date(2026, 11, 29, 18, 18, 0).getTime(),
+        expectedStage: 6,
+      },
+      {
+        label: 'story_re_haixuan_2 pre-reply (12/30 18:12)',
+        params: { phase: 'story_re_haixuan_2', jwcReplyDelivered: false },
+        clockMs: new Date(2026, 11, 30, 18, 12, 0).getTime(),
+        expectedStage: 7,
+      },
+      {
+        label: 'story_re_haixuan_2 post-reply (12/30 19:31)',
+        params: { phase: 'story_re_haixuan_2', jwcReplyDelivered: true },
+        clockMs: new Date(2026, 11, 30, 19, 31, 0).getTime(),
+        expectedStage: 8,
+      },
+      {
+        label: 'story_migration_eve migrating (12/31 16:20)',
+        params: { phase: 'story_migration_eve', migrationStage: 'migrating' },
+        clockMs: new Date(2026, 11, 31, 16, 20, 0).getTime(),
+        expectedStage: 9,
+      },
+      {
+        label: 'story_migration_eve post_zero (12/31 19:30)',
+        params: { phase: 'story_migration_eve', migrationStage: 'post_zero' },
+        clockMs: new Date(2026, 11, 31, 19, 30, 0).getTime(),
+        expectedStage: 10,
+      },
+      {
+        label: 'story_final_grab start (12/31 20:45)',
+        params: { phase: 'story_final_grab', nyDegradedEntered: false, finalGrabSeconds: 0 },
+        clockMs: new Date(2026, 11, 31, 20, 45, 0).getTime(),
+        expectedStage: 11,
+      },
+      {
+        label: 'story_final_grab mid (12/31 20:45:12)',
+        params: { phase: 'story_final_grab', nyDegradedEntered: true, finalGrabSeconds: 12 },
+        clockMs: new Date(2026, 11, 31, 20, 45, 12).getTime(),
+        expectedStage: 12,
+      },
+      {
+        label: 'story_final_grab batch_drop (12/31 20:45:26)',
+        params: { phase: 'story_final_grab', nyDegradedEntered: true, finalGrabSeconds: 26, batchDropCount: 1 },
+        clockMs: new Date(2026, 11, 31, 20, 45, 26).getTime(),
+        expectedStage: 13,
+      },
+    ];
+
+    for (const sc of scenarios) {
+      const st = getShuiyuanUnlockStage(sc.params);
+      expect(st, sc.label).toBe(sc.expectedStage);
+      const visible =
+        st === 0
+          ? SHUIYUAN_POSTS.filter((p) => p.unlockStage === 0)
+          : SHUIYUAN_POSTS.filter((p) => p.unlockStage >= 1 && p.unlockStage <= st);
+      expect(visible.length, sc.label).toBeGreaterThan(0);
+      for (const p of visible) {
+        const postMs = parseShuiyuanTimeMs(p.timeText);
+        expect(Number.isFinite(postMs), `${sc.label} ${p.id}`).toBe(true);
+        expect(postMs, `${sc.label} ${p.id} (${p.timeText})`).toBeLessThanOrEqual(sc.clockMs);
+      }
+      expect(getShuiyuanTopicStats(st).participants).toBeGreaterThan(0);
+    }
   });
 
   it('unlocks all 4 new wave-2 and shuiyuan titles', () => {
@@ -1113,6 +1245,23 @@ describe('shuiyuan live tab and wave-2 degraded finale', () => {
         crashSeconds: 90,
         speedrunTimeLeft: null,
         nyDegradedEntered: true,
+        shuiyuanUserPosts: [
+          {
+            id: 'user-session-1',
+            floor: 1676,
+            author: '张三',
+            avatarText: '张',
+            avatarColor: '#0284c7',
+            badge: '我',
+            timeText: '2026年12月31日 20:45',
+            content: '本局存档回复',
+            baseLikes: 0,
+            basePotatoes: 0,
+            unlockStage: 11,
+            isUser: true,
+          },
+        ],
+        shuiyuanReadIds: ['sy-1', 'sy-12'],
       });
       const sess = loadSession();
       expect(sess?.nyDegradedEntered).toBe(true);
@@ -1120,6 +1269,9 @@ describe('shuiyuan live tab and wave-2 degraded finale', () => {
       expect(sess?.stats.err503Count).toBe(3);
       expect(sess?.stats.batchDropSnipes).toBe(1);
       expect(sess?.stats.shuiyuanInteracted).toBe(true);
+      expect(sess?.shuiyuanUserPosts?.length).toBe(1);
+      expect(sess?.shuiyuanUserPosts?.[0].id).toBe('user-session-1');
+      expect(sess?.shuiyuanReadIds).toEqual(['sy-1', 'sy-12']);
     } finally {
       Object.defineProperty(globalThis, 'window', {
         configurable: true,
