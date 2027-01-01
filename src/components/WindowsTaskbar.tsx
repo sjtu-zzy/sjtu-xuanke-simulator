@@ -119,8 +119,13 @@ export const WindowsTaskbar: React.FC<WindowsTaskbarProps> = ({
 
       <div className="taskbar-right">
         {onOpenTutorial && (
-          <button type="button" className="taskbar-link" onClick={onOpenTutorial}>
-            教程
+          <button
+            type="button"
+            className="taskbar-link"
+            title="打开新手引导与当前阶段提示"
+            onClick={onOpenTutorial}
+          >
+            指南
           </button>
         )}
         <button type="button" className="taskbar-link" onClick={onBackToStart}>

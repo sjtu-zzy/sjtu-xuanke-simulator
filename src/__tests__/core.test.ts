@@ -48,6 +48,12 @@ import {
   SHUIYUAN_TOPIC_META,
   ShuiyuanStageParams,
 } from '../data/shuiyuan';
+import {
+  getPhaseGuide,
+  getTutorialSteps,
+  PhaseGuideParams,
+  TUTORIAL_STEPS,
+} from '../components/TutorialOverlay';
 import { Section } from '../types';
 
 const makeSec = (id: string, day: number, start: number, end: number, weeks: string): Section => ({
@@ -1278,5 +1284,109 @@ describe('shuiyuan live tab and wave-2 degraded finale', () => {
         value: prevWindow,
       });
     }
+  });
+});
+
+describe('newbie onboarding tutorial and phase guide', () => {
+  const forbiddenRe = /上海交通大学|525010910001|peiranhu/;
+
+  it('returns tailored steps for story and speedrun modes across roles', () => {
+    const storyManual = getTutorialSteps('manual', 'story');
+    const storyScripter = getTutorialSteps('scripter', 'story');
+    const srManual = getTutorialSteps('manual', 'speedrun');
+    const srScripter = getTutorialSteps('scripter', 'speedrun');
+
+    expect(storyManual).toHaveLength(6);
+    expect(storyScripter).toHaveLength(6);
+    expect(srManual).toHaveLength(3);
+    expect(srScripter).toHaveLength(3);
+    expect(TUTORIAL_STEPS).toHaveLength(6);
+
+    expect(new Set(storyManual.map((s) => s.id)).size).toBe(6);
+    expect(new Set(srManual.map((s) => s.id)).size).toBe(3);
+
+    expect(storyScripter.some((s) => s.content.includes('grab_course.py'))).toBe(true);
+    expect(storyManual.some((s) => s.content.includes('grab_course.py'))).toBe(false);
+    expect(srScripter.some((s) => s.content.includes('grab_course.py'))).toBe(true);
+    expect(srManual.some((s) => s.content.includes('grab_course.py'))).toBe(false);
+
+    for (const step of [...storyManual, ...storyScripter, ...srManual, ...srScripter]) {
+      const combined = `${step.title} ${step.content} ${step.tip ?? ''}`;
+      expect(combined).not.toMatch(forbiddenRe);
+    }
+  });
+
+  it('covers login and every phase/sub-stage with actionable, brand-safe guidance', () => {
+    const base: PhaseGuideParams = {
+      mode: 'story',
+      role: 'manual',
+      phase: 'story_haixuan',
+      hasActiveSession: true,
+      crashSeconds: 0,
+      crashNoticePublished: false,
+      adjustNoticePublished: false,
+      jwcReplyDelivered: false,
+      migrationStage: 'migrating',
+      nyDegradedEntered: false,
+    };
+
+    expect(getPhaseGuide({ ...base, phase: 'start' })).toBeNull();
+    expect(getPhaseGuide({ ...base, phase: 'result' })).toBeNull();
+
+    const loginGuide = getPhaseGuide({ ...base, hasActiveSession: false });
+    expect(loginGuide?.key).toBe('login');
+
+    const migrationNoSession = getPhaseGuide({
+      ...base,
+      phase: 'story_migration_eve',
+      migrationStage: 'migrating',
+      hasActiveSession: false,
+    });
+    expect(migrationNoSession?.key).toBe('migration_wait');
+
+    const cases: Array<[string, PhaseGuideParams]> = [
+      ['story_haixuan', { ...base, phase: 'story_haixuan' }],
+      ['crash_countdown', { ...base, phase: 'story_2045_crash', crashSeconds: 2 }],
+      ['crash_live', { ...base, phase: 'story_2045_crash', crashSeconds: 25, crashNoticePublished: false }],
+      ['crash_paused', { ...base, phase: 'story_2045_crash', crashSeconds: 90, crashNoticePublished: true }],
+      ['repair_wait', { ...base, phase: 'story_repair_window', adjustNoticePublished: false }],
+      ['repair_ready', { ...base, phase: 'story_repair_window', adjustNoticePublished: true }],
+      ['re_haixuan_1', { ...base, phase: 'story_re_haixuan_1' }],
+      ['re_haixuan_2_mail', { ...base, phase: 'story_re_haixuan_2', jwcReplyDelivered: false }],
+      ['re_haixuan_2_replied', { ...base, phase: 'story_re_haixuan_2', jwcReplyDelivered: true }],
+      ['migration_wait', { ...base, phase: 'story_migration_eve', migrationStage: 'migrating' }],
+      ['migration_post_zero', { ...base, phase: 'story_migration_eve', migrationStage: 'post_zero' }],
+      ['final_degraded', { ...base, phase: 'story_final_grab', nyDegradedEntered: false }],
+      ['final_live', { ...base, phase: 'story_final_grab', nyDegradedEntered: true }],
+      ['sr_countdown', { ...base, mode: 'speedrun', phase: 'speedrun_countdown' }],
+      ['sr_live', { ...base, mode: 'speedrun', phase: 'speedrun_live' }],
+    ];
+
+    for (const [expectedKey, params] of cases) {
+      const guide = getPhaseGuide(params);
+      expect(guide).not.toBeNull();
+      expect(guide?.key).toBe(expectedKey);
+      expect(guide?.stageBadge.length).toBeGreaterThan(0);
+      expect(guide?.title.length).toBeGreaterThan(0);
+      expect(guide?.whatHappened.length).toBeGreaterThan(0);
+      expect(guide?.nextAction.length).toBeGreaterThan(0);
+      const combined = `${guide?.stageBadge} ${guide?.title} ${guide?.whatHappened} ${guide?.nextAction}`;
+      expect(combined).not.toMatch(forbiddenRe);
+    }
+
+    const scripterFinal = getPhaseGuide({
+      ...base,
+      role: 'scripter',
+      phase: 'story_final_grab',
+      nyDegradedEntered: true,
+    });
+    expect(scripterFinal?.nextAction).toContain('grab_course.py');
+    const scripterSpeedrun = getPhaseGuide({
+      ...base,
+      mode: 'speedrun',
+      role: 'scripter',
+      phase: 'speedrun_live',
+    });
+    expect(scripterSpeedrun?.nextAction).toContain('grab_course.py');
   });
 });

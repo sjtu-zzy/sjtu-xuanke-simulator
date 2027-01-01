@@ -1726,16 +1726,51 @@ select {
   font-family: ui-monospace, "Microsoft YaHei", monospace;
 }
 
+.tour-spotlight-ring {
+  position: fixed;
+  pointer-events: none;
+  z-index: 790;
+  border-radius: 6px;
+  border: 2px solid #f59e0b;
+  box-shadow:
+    0 0 0 3px rgba(245, 158, 11, 0.35),
+    0 0 0 9999px rgba(15, 23, 42, 0.24);
+  transition:
+    top 0.18s ease,
+    left 0.18s ease,
+    width 0.18s ease,
+    height 0.18s ease;
+  animation: tourPulse 1.6s ease-in-out infinite;
+}
+
+@keyframes tourPulse {
+  0%,
+  100% {
+    border-color: #f59e0b;
+    box-shadow:
+      0 0 0 3px rgba(245, 158, 11, 0.32),
+      0 0 0 9999px rgba(15, 23, 42, 0.22);
+  }
+  50% {
+    border-color: #fbbf24;
+    box-shadow:
+      0 0 0 6px rgba(251, 191, 36, 0.45),
+      0 0 0 9999px rgba(15, 23, 42, 0.22);
+  }
+}
+
 .tutorial-toast {
   position: fixed;
   right: 16px;
   bottom: 48px;
-  width: 320px;
+  width: 352px;
+  max-width: calc(100vw - 24px);
   background: #fff;
   border: 1px solid #337ab7;
-  border-radius: 6px;
-  padding: 12px 14px;
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.18);
+  border-top: 3px solid #c8161d;
+  border-radius: 8px;
+  padding: 13px 15px;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.24);
   z-index: 800;
 }
 
@@ -1743,9 +1778,20 @@ select {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 6px;
+  gap: 8px;
+  margin-bottom: 8px;
   color: #1b4f72;
   font-size: 13px;
+}
+
+.tutorial-step-badge {
+  font-weight: 700;
+  color: #1e3a5f;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-radius: 4px;
+  padding: 2px 8px;
+  font-size: 12.5px;
 }
 
 .tutorial-skip {
@@ -1754,19 +1800,242 @@ select {
   color: #6b7280;
   font-size: 12px;
   cursor: pointer;
+  flex-shrink: 0;
+}
+
+.tutorial-skip:hover {
+  color: #111827;
 }
 
 .tutorial-toast-body {
   font-size: 12.5px;
-  line-height: 1.55;
+  line-height: 1.6;
   color: #374151;
   margin-bottom: 10px;
+}
+
+.tutorial-toast-tip {
+  margin-top: 7px;
+  padding: 6px 9px;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  border-radius: 5px;
+  font-size: 12px;
+  color: #92400e;
+  line-height: 1.45;
+}
+
+.tutorial-progress-dots {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 10px;
+}
+
+.tutorial-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #dbeafe;
+  transition: width 0.16s ease, background 0.16s ease;
+}
+
+.tutorial-dot.done {
+  background: #60a5fa;
+}
+
+.tutorial-dot.active {
+  width: 20px;
+  background: #c8161d;
 }
 
 .tutorial-toast-ftr {
   display: flex;
   justify-content: space-between;
   align-items: center;
+}
+
+.phase-guide-wrap {
+  position: fixed;
+  left: 12px;
+  bottom: 44px;
+  z-index: 580;
+  max-width: calc(100vw - 24px);
+  pointer-events: auto;
+}
+
+.phase-guide-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid #bfdbfe;
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.16);
+  color: #1e3a5f;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.phase-guide-pill:hover {
+  border-color: #337ab7;
+  background: #f0f9ff;
+}
+
+.phase-guide-pill-badge {
+  background: #fee2e2;
+  color: #b91c1c;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.phase-guide-card {
+  width: 328px;
+  max-width: calc(100vw - 24px);
+  background: rgba(255, 255, 255, 0.97);
+  border: 1px solid #cbd5e1;
+  border-left: 3px solid #c8161d;
+  border-radius: 8px;
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.16);
+  overflow: hidden;
+  backdrop-filter: blur(4px);
+}
+
+.phase-guide-hdr {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px 6px;
+  background: #f8fafc;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.phase-guide-hdr-left {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.phase-guide-badge {
+  align-self: flex-start;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #b91c1c;
+  background: #fee2e2;
+  border-radius: 4px;
+  padding: 1px 6px;
+  letter-spacing: 0.2px;
+}
+
+.phase-guide-title {
+  font-size: 12.5px;
+  color: #0f172a;
+  line-height: 1.35;
+}
+
+.phase-guide-hdr-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.phase-guide-icon-btn {
+  border: none;
+  background: none;
+  padding: 1px 4px;
+  font-size: 11px;
+  color: #64748b;
+  cursor: pointer;
+  border-radius: 3px;
+}
+
+.phase-guide-icon-btn:hover {
+  background: #e2e8f0;
+  color: #0f172a;
+}
+
+.phase-guide-body {
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #334155;
+}
+
+.phase-guide-row p,
+.phase-guide-next p {
+  margin: 2px 0 0;
+}
+
+.phase-guide-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #64748b;
+}
+
+.phase-guide-next {
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1e3a5f;
+}
+
+.phase-guide-next-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: #1d4ed8;
+}
+
+.phase-guide-ftr {
+  padding: 5px 10px 7px;
+  border-top: 1px dashed #e2e8f0;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.phase-guide-link {
+  border: none;
+  background: none;
+  color: #2563eb;
+  font-size: 11.5px;
+  cursor: pointer;
+  padding: 0;
+}
+
+.phase-guide-link:hover {
+  text-decoration: underline;
+}
+
+.phase-guide-muted {
+  font-size: 11px;
+  color: #64748b;
+}
+
+@media (max-width: 768px) {
+  .tutorial-toast {
+    right: 12px;
+    left: 12px;
+    width: auto;
+    bottom: 52px;
+  }
+
+  .phase-guide-wrap {
+    left: 8px;
+    bottom: 50px;
+  }
+
+  .phase-guide-card {
+    width: min(328px, calc(100vw - 16px));
+  }
 }
 
 .modal-backdrop {

@@ -90,7 +90,7 @@ import { ShuiyuanTab } from './components/ShuiyuanTab';
 import { ChaosOverlay, ChaosState } from './components/ChaosOverlay';
 import { ComparisonModal } from './components/ComparisonModal';
 import { PrintTimetableSheet, ResultReport } from './components/ResultReport';
-import { TUTORIAL_STEPS, TutorialOverlay } from './components/TutorialOverlay';
+import { getTutorialSteps, TutorialOverlay } from './components/TutorialOverlay';
 import { exportTimetablePng } from './utils/exportTimetable';
 
 const URL_MAP: Record<string, string> = {
@@ -327,6 +327,7 @@ export default function App() {
   const [showTimetableModal, setShowTimetableModal] = useState(false);
   const [timetableExported, setTimetableExported] = useState(false);
   const [tutorialStep, setTutorialStep] = useState<number | null>(null);
+  const [phaseGuideDismissed, setPhaseGuideDismissed] = useState(false);
   const [transitionText, setTransitionText] = useState<string | null>(null);
   const [speedrunTimeLeft, setSpeedrunTimeLeft] = useState<number | null>(null);
 
@@ -1003,6 +1004,7 @@ export default function App() {
       `已启动「${mode === 'story' ? '完整还原模式' : '纯抢选极限模式'}」· 身份：${role === 'scripter' ? '脚本工程师' : '普通手抢党'}，等待 jAccount 登录...`
     );
 
+    setPhaseGuideDismissed(!enableTutorial);
     if (mode === 'story') {
       setPhase('story_haixuan');
       setSpeedrunTimeLeft(null);
@@ -1010,7 +1012,7 @@ export default function App() {
     } else {
       setPhase('speedrun_countdown');
       setSpeedrunTimeLeft(5);
-      setTutorialStep(null);
+      setTutorialStep(enableTutorial ? 0 : null);
     }
   }, [mode, role, goalId, enableTutorial, resetAct3State, resetCommonUi, logConsole]);
 
@@ -1034,6 +1036,8 @@ export default function App() {
     setLagLevel(savedSession.lagLevel);
     setProfile(savedSession.profile);
     setEnableTutorial(savedSession.enableTutorial);
+    setPhaseGuideDismissed(!savedSession.enableTutorial);
+    setTutorialStep(null);
     setEnrolledCounts(savedSession.enrolledCounts);
     enrolledCountsRef.current = savedSession.enrolledCounts;
     const restoredHidden =
@@ -3600,7 +3604,10 @@ export default function App() {
           setNotifications((prev) => prev.map((n) => ({ ...n, read: true })))
         }
         onAction={handleTaskbarAction}
-        onOpenTutorial={mode === 'story' ? () => setTutorialStep(0) : undefined}
+        onOpenTutorial={() => {
+          setPhaseGuideDismissed(false);
+          setTutorialStep(0);
+        }}
         onBackToStart={() => {
           phaseGenRef.current += 1;
           resetAct3State();
@@ -3832,11 +3839,29 @@ export default function App() {
 
       <TutorialOverlay
         step={hasActiveSession ? tutorialStep : null}
+        mode={mode}
+        role={role}
+        phase={phase}
+        hasActiveSession={hasActiveSession}
+        crashSeconds={crashSeconds}
+        crashNoticePublished={crashNoticePublished}
+        adjustNoticePublished={adjustNoticePublished}
+        jwcReplyDelivered={jwcReplyDelivered}
+        migrationStage={migrationStage}
+        nyDegradedEntered={nyDegradedEntered}
+        showPhaseGuide={!phaseGuideDismissed && !transitionText && !lotteryModal && !wafArrestModal}
         onPrev={() => setTutorialStep((s) => (s === null ? null : Math.max(0, s - 1)))}
         onNext={() =>
-          setTutorialStep((s) => (s === null || s + 1 >= TUTORIAL_STEPS.length ? null : s + 1))
+          setTutorialStep((s) =>
+            s === null || s + 1 >= getTutorialSteps(role, mode).length ? null : s + 1
+          )
         }
         onClose={() => setTutorialStep(null)}
+        onDismissPhaseGuide={() => setPhaseGuideDismissed(true)}
+        onReopenWalkthrough={() => {
+          setPhaseGuideDismissed(false);
+          setTutorialStep(0);
+        }}
       />
 
       {lotteryModal && (

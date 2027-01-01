@@ -217,16 +217,14 @@ export const StartScreen: React.FC<StartScreenProps> = ({
             </div>
           </div>
 
-          {mode === 'story' && (
-            <label className="start-check">
-              <input
-                type="checkbox"
-                checked={enableTutorial}
-                onChange={(e) => onToggleTutorial(e.target.checked)}
-              />
-              <span>开启新手教程</span>
-            </label>
-          )}
+          <label className="start-check">
+            <input
+              type="checkbox"
+              checked={enableTutorial}
+              onChange={(e) => onToggleTutorial(e.target.checked)}
+            />
+            <span>开启新手指引与每幕阶段提示（首次游玩推荐）</span>
+          </label>
 
           <button type="button" className="start-btn" onClick={onStart}>
             开始模拟
